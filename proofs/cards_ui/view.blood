@@ -1,0 +1,110 @@
+/// A felt table with a hand of four cards. Clicking a card selects it and lifts it.
+namespace cards_ui
+
+@derive(Copy)
+pub enum Msg { Pick { ix: u64 } }
+
+@derive(Copy)
+pub struct Model {
+    selected: u64 = 99
+}
+
+priv fn rank_label(r: rules.Rank) -> str {
+    match r {
+        .Seven => "7"
+        .Eight => "8"
+        .Nine => "9"
+        .Ten => "10"
+        .Jack => "J"
+        .Queen => "Q"
+        .King => "K"
+        .Ace => "A"
+    }
+}
+
+priv fn suit_glyph(s: rules.Suit) -> str {
+    match s {
+        .Clubs => "♣"
+        .Diamonds => "♦"
+        .Hearts => "♥"
+        .Spades => "♠"
+    }
+}
+
+priv fn card_label(c: rules.Card) -> str { "${rank_label(c.rank)}${suit_glyph(c.suit)}" }
+
+priv fn hand() -> Vec<rules.Card> { rules.parse_cards("9C 10D 7H KS") ?? [] }
+
+priv fn draw_card(mut v: ui.View<Msg>, ix: u64, card: rules.Card, selected: bool, tilt: f32) {
+    let red = card.suit is .Diamonds | .Hearts
+    let ink = if red { ui.Color.srgb(200, 32, 54, 1.0) } else { ui.Color.srgb(22, 26, 34, 1.0) }
+    let slot = v.style(ui.Style {
+        pad: if selected { ui.Insets { bottom: 26.0 } } else { ui.Insets { top: 26.0 } }
+        animate: true
+    })
+    let face = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(250, 247, 240, 1.0))
+        hover_bg: .Some(ui.Color.srgb(255, 255, 255, 1.0))
+        border_w: 1.0
+        border: .Some(ui.Color.srgb(196, 190, 176, 1.0))
+        radius: 11.0
+        pad: ui.Insets.xy(9.0, 7.0)
+        shadow_blur: if selected { 26.0 } else { 12.0 }
+        shadow_dy: if selected { 14.0 } else { 5.0 }
+        shadow_alpha: if selected { 0.55 } else { 0.4 }
+        rotation: if selected { 0.0 } else { tilt }
+        scale: if selected { 1.06 } else { 1.0 }
+        animate: true
+    })
+    let corner = v.style(ui.Style { color: .Some(ink), font: ui.Font { size_pt: 20.0, face: 1 } })
+    let pip = v.style(ui.Style { color: .Some(ink), font: ui.Font { size_pt: 44.0 } })
+    v.col_ix(ix, ui.Box { style: slot, w: .Fixed { pt: 96.0 }, h: .Fixed { pt: 166.0 } }) { mut v =>
+        v.col("face", ui.Box { style: face, w: .Fixed { pt: 96.0 }, h: .Fixed { pt: 138.0 }, gap: 0.0 }) { mut v =>
+            v.on_click(Msg.Pick(ix))
+            v.text("rank", rank_label(card.rank), corner)
+            v.text_box("suit", suit_glyph(card.suit), .Fixed { pt: 26.0 }, .Hug, corner)
+            v.col("pip", ui.Box { align: .Center }) { mut v =>
+                v.text_box("big", suit_glyph(card.suit), .Fixed { pt: 60.0 }, .Hug, pip)
+            }
+        }
+    }
+}
+
+/// Draws the table.
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let cards = hand()
+    let felt = v.style(ui.Style {
+        gradient: .Some(ui.Gradient {
+            from: ui.Color.srgb(22, 112, 74, 1.0)
+            to: ui.Color.srgb(9, 62, 40, 1.0)
+            vertical: true
+            rim_alpha: 0.35
+        })
+        radius: 28.0
+        border_w: 6.0
+        border: .Some(ui.Color.srgb(74, 46, 24, 1.0))
+        pad: ui.Insets.all(28.0)
+        shadow_blur: 30.0
+        shadow_dy: 12.0
+        shadow_alpha: 0.6
+    })
+    let title = v.style(ui.Style { color: .Some(ui.Color.srgb(236, 226, 196, 1.0)), font: ui.Font { size_pt: 18.0 } })
+    let picked = if s.selected < cards.len() { card_label(cards[s.selected]) } else { "nimic" }
+    v.col("felt", ui.Box { style: felt, h: .Fill, gap: 22.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.text("who", "Ștefan Țăran, în mână: $picked", title)
+        v.row("hand", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
+            for i in 0..cards.len() {
+                let tilt = (i.to_f32() - 1.5) * 0.07
+                draw_card(mut v, i, cards[i], s.selected == i, tilt)
+            }
+        }
+    }
+}
+
+/// Selects the clicked card, or clears the selection when it is clicked again.
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Pick(ix) => s.selected = if s.selected == ix { 99 } else { ix }
+    }
+    cmds
+}
