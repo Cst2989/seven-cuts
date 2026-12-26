@@ -1,0 +1,72 @@
+namespace rules
+
+test "a view holds only the viewer's own cards" (seed: u64, mut t: std.Tape) {
+    for _ in 0..25u64 {
+        let m = Match.start(seed * 1000 + t.pick(1_000_000), t.pick(4).to_u8())?
+        let seat = t.pick(4).to_u8()
+        let v = view_for(m, seat)
+        let text = encode_view(v)
+        for other in 0..4u8 {
+            if other != seat {
+                for card in m.hand().cards_of(other) {
+                    assert !v.hand.contains(card) && !v.legal.contains(card)
+                }
+            }
+        }
+        assert v.hand == m.hand().cards_of(seat)
+        assert v.counts == [4, 4, 4, 4]
+        assert v.pile == 16
+        // 12 cards of other players and 16 pile cards stay hidden: at most hand + legal appear
+        assert text.split("\"rank\"").len() <= 9
+    }
+}
+
+test "a view shows legal cards only to the player to move" {
+    let m = Match.start(11, 2)?
+    assert view_for(m, 2).legal.len() == 4
+    assert view_for(m, 0).legal.is_empty()
+    assert view_for(m, 0).turn == 2 && view_for(m, 0).scores == [0, 0]
+    assert view_for(m, 0).seat == 0
+}
+
+test "a view shows the trick, who is winning and the last trick" {
+    let m = Match.start(11, 2)?
+    let card = m.hand().cards_of(2)[0]
+    m.play(2, card)?
+    let v = view_for(m, 1)
+    assert v.trick == [Played { seat: 2, card }]
+    assert v.winning == .Some(2) && v.turn == 3
+    assert v.counts == [4, 4, 3, 4]
+    assert v.last_trick.is_empty() && v.last_winner == .None
+    assert v.status == .Playing && v.phase == .Play && v.leader == 2
+}
+
+test "a view for a bad seat holds no cards" {
+    let v = view_for(Match.start(11, 2)?, 9)
+    assert v.hand.is_empty() && v.legal.is_empty()
+}
+
+test "client messages round trip" {
+    let msg = ClientMsg.Play(Card { rank: .Ten, suit: .Hearts })
+    assert decode_client(std.json.encode(msg))? == msg
+    assert decode_client(std.json.encode(ClientMsg.EndTrick))? == ClientMsg.EndTrick
+    assert decode_client(std.json.encode(ClientMsg.NextHand))? == ClientMsg.NextHand
+}
+
+test "bad client text is refused without trapping" {
+    assert (try decode_client("")).is_err()
+    assert (try decode_client("not json")).is_err()
+    assert (try decode_client("{\"Play\":{\"card\":{\"rank\":\"Two\",\"suit\":\"Hearts\"}}}")).is_err()
+    assert (try decode_client("{\"Play\":{\"card\":{\"rank\":7}}}")).is_err()
+    let long = ""
+    for _ in 0..5000u64 { long.push("x") }
+    assert (try decode_client(long)).is_err()
+}
+
+test "a view round trips through json" {
+    let v = view_for(Match.start(3, 0)?, 1)
+    // the leak test counts this key, so it must be how cards are written
+    assert encode_view(v).split("\"rank\"").len() == 5
+    let back: PlayerView = std.json.decode(encode_view(v))?
+    assert back == v
+}

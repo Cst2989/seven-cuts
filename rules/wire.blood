@@ -1,0 +1,66 @@
+/// What one player may see, and the messages a browser sends.
+namespace rules
+
+/// Longest client message accepted, in bytes.
+pub const MAX_CLIENT_TEXT: u64 = 4096
+
+/// Everything one seat may know about the match. Never holds another player's cards.
+@derive(std.Eq, std.Show, std.Json)
+pub struct PlayerView {
+    pub seat: u8
+    pub hand: Vec<Card>
+    pub legal: Vec<Card>
+    /// Cards held by each of the four seats.
+    pub counts: Vec<u64>
+    pub trick: Vec<Played>
+    pub last_trick: Vec<Played>
+    pub last_winner: Option<u8>
+    pub phase: Phase
+    pub leader: u8
+    pub turn: u8
+    pub winning: Option<u8>
+    pub pile: u64
+    /// Points each team has taken in the hand in play.
+    pub hand_points: Vec<u64>
+    /// Points each team has from finished hands.
+    pub scores: Vec<u64>
+    pub status: MatchStatus
+}
+
+@derive(Copy, std.Eq, std.Show, std.Json)
+pub enum ClientMsg { Play { card: Card }, EndTrick, NextHand }
+
+/// Client text that is too long or is not a message.
+pub struct BadMessage { pub reason: str }
+
+/// The view for `seat`. A seat outside 0 to 3 gets a view with no cards.
+pub fn view_for(m: Match, seat: u8) -> PlayerView {
+    let h = m.hand()
+    let counts: Vec<u64> = []
+    for s in 0..4u8 { counts.push(h.cards_of(s).len()) }
+    PlayerView {
+        seat
+        hand: h.cards_of(seat)
+        legal: h.legal_cards(seat)
+        counts
+        trick: h.trick()
+        last_trick: h.last_trick()
+        last_winner: h.last_winner()
+        phase: h.phase()
+        leader: h.leader()
+        turn: h.turn()
+        winning: h.winning_seat()
+        pile: h.pile_len()
+        hand_points: [h.team_points(0), h.team_points(1)]
+        scores: [m.score(0), m.score(1)]
+        status: m.status()
+    }
+}
+
+pub fn encode_view(v: PlayerView) -> str { std.json.encode(v) }
+
+/// Reads one client message. Refuses long or malformed text without trapping.
+pub fn decode_client(text: str) -> ClientMsg fails { BadMessage } {
+    if text.len() > MAX_CLIENT_TEXT { fail BadMessage { reason: "too long" } }
+    std.json.decode<ClientMsg>(text) catch { std.json.Bad { .. } => fail BadMessage { reason: "not a message" } }
+}
