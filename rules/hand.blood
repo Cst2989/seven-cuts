@@ -78,3 +78,97 @@ pub fn Hand.team_points(h: Hand, team: u8) -> u64 {
 pub fn Hand.won_count(h: Hand, team: u8) -> u64 {
     if team > 1 { 0 } else { h.won[team.to_u64()] }
 }
+
+/// Whether `c` would cut the trick in play: same rank as its first card, or a seven.
+pub fn Hand.cuts(h: Hand, c: Card) -> bool {
+    if h.trick.is_empty() { return true }
+    c.rank == h.trick[0].card.rank || c.rank == Rank.Seven
+}
+
+/// The player of the last cut in the trick in play.
+pub fn Hand.winning_seat(h: Hand) -> Option<u8> {
+    let winner: Option<u8> = .None
+    for i in 0..h.trick.len() {
+        let p = h.trick[i]
+        if i == 0 || p.card.rank == h.trick[0].card.rank || p.card.rank == Rank.Seven {
+            winner = .Some(p.seat)
+        }
+    }
+    winner
+}
+
+/// The cards `seat` may play now. Empty unless it is `seat`'s turn.
+pub fn Hand.legal_cards(h: Hand, seat: u8) -> Vec<Card> {
+    if seat > 3 || seat != h.turn || h.phase == Phase.Done { return [] }
+    let legal: Vec<Card> = []
+    for card in h.hands[seat.to_u64()] {
+        if h.phase == Phase.Play || h.cuts(card) { legal.push(card) }
+    }
+    legal
+}
+
+/// The most recent finished trick, oldest card first.
+pub fn Hand.last_trick(h: Hand) -> Vec<Played> { h.last.clone() }
+
+/// The seat that took the most recent finished trick.
+pub fn Hand.last_winner(h: Hand) -> Option<u8> { h.last_winner }
+
+/// Plays `card` from `seat`. A refused move changes nothing.
+pub fn Hand.play(mut h: Hand, seat: u8, card: Card) fails { MoveError } {
+    if seat > 3 { fail MoveError.BadSeat }
+    if h.phase == Phase.Done { fail MoveError.WrongPhase }
+    if seat != h.turn { fail MoveError.NotYourTurn }
+    let held = h.hands[seat.to_u64()].clone()
+    if !held.contains(card) { fail MoveError.CardNotInHand }
+    if h.phase == Phase.LeaderChoice && !h.cuts(card) { fail MoveError.NotACut }
+    let kept: Vec<Card> = []
+    for other in held {
+        if other != card { kept.push(other) }
+    }
+    h.hands[seat.to_u64()] = kept
+    h.trick.push(Played { seat, card })
+    h.phase = .Play
+    if h.trick.len() % 4 == 0 {
+        h.round_over()
+    } else {
+        h.turn = (seat + 1) % 4
+    }
+}
+
+/// The leader declines to continue: the trick goes to the team that is winning it.
+pub fn Hand.end_trick(mut h: Hand, seat: u8) fails { MoveError } {
+    if seat > 3 { fail MoveError.BadSeat }
+    if h.phase != Phase.LeaderChoice { fail MoveError.WrongPhase }
+    if seat != h.turn { fail MoveError.NotYourTurn }
+    h.finish_trick()
+}
+
+/// After each fourth card: the leader chooses only if the other team is winning and the leader holds a cut.
+priv fn Hand.round_over(mut h: Hand) {
+    let .Some(winner) = h.winning_seat() else { return }
+    let leader_can_cut = false
+    for card in h.hands[h.leader.to_u64()] {
+        if h.cuts(card) { leader_can_cut = true }
+    }
+    if team_of(winner) != team_of(h.leader) && leader_can_cut {
+        h.phase = .LeaderChoice
+        h.turn = h.leader
+    } else {
+        h.finish_trick()
+    }
+}
+
+priv fn Hand.finish_trick(mut h: Hand) {
+    let .Some(winner) = h.winning_seat() else { return }
+    let team = team_of(winner).to_u64()
+    for p in h.trick {
+        h.points[team] += points(p.card)
+    }
+    h.won[team] += h.trick.len()
+    h.last = h.trick.clone()
+    h.trick.clear()
+    h.last_winner = .Some(winner)
+    h.leader = winner
+    h.turn = winner
+    h.phase = .Play
+}

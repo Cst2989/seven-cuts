@@ -1,0 +1,90 @@
+namespace rules
+
+test "a seven cuts and the last cut wins" {
+    let h = Hand.deal(stacked_deck("9C 8D 7H KS")?, 0)?
+    h.play(0, c("9C")?)?
+    assert h.winning_seat() == .Some(0)
+    h.play(1, c("8D")?)?
+    assert h.winning_seat() == .Some(0)
+    h.play(2, c("7H")?)?
+    assert h.winning_seat() == .Some(2)
+    h.play(3, c("KS")?)?
+    // seat 2 is the leader's partner, so the trick ends by itself
+    assert h.phase() == .Play
+    assert h.last_winner() == .Some(2)
+    assert h.last_trick().len() == 4
+    assert h.leader() == 2 && h.turn() == 2
+    assert h.trick().is_empty()
+    assert h.won_count(0) == 4 && h.team_points(0) == 0
+}
+
+test "tens and aces score for the team that takes them" {
+    let h = Hand.deal(stacked_deck("10C AD 10H 9S")?, 0)?
+    h.play(0, c("10C")?)?
+    h.play(1, c("AD")?)?
+    h.play(2, c("10H")?)?
+    h.play(3, c("9S")?)?
+    assert h.last_winner() == .Some(2)
+    assert h.team_points(0) == 3 && h.team_points(1) == 0
+}
+
+test "the leader may continue when the other team is winning" {
+    let h = table_a()?
+    h.play(0, c("9C")?)?
+    h.play(1, c("9D")?)?
+    h.play(2, c("8H")?)?
+    h.play(3, c("KS")?)?
+    assert h.phase() == .LeaderChoice
+    assert h.turn() == 0 && h.winning_seat() == .Some(1)
+    assert h.legal_cards(0) == parse_cards("9H")?
+    assert h.legal_cards(1).is_empty()
+    h.play(0, c("9H")?)?
+    assert h.phase() == .Play && h.turn() == 1 && h.winning_seat() == .Some(0)
+    h.play(1, c("8C")?)?
+    h.play(2, c("8D")?)?
+    h.play(3, c("8S")?)?
+    assert h.last_winner() == .Some(0)
+    assert h.last_trick().len() == 8
+    assert h.won_count(0) == 8 && h.won_count(1) == 0
+}
+
+test "the leader may end the trick instead" {
+    let h = table_a()?
+    h.play(0, c("9C")?)?
+    h.play(1, c("9D")?)?
+    h.play(2, c("8H")?)?
+    h.play(3, c("KS")?)?
+    h.end_trick(0)?
+    assert h.phase() == .Play
+    assert h.last_winner() == .Some(1) && h.turn() == 1
+    assert h.won_count(1) == 4
+}
+
+test "a leader with no cut is not asked to choose" {
+    // seat 0 holds 9C JC QC KC: no second nine and no seven
+    let h = Hand.deal(stacked_deck("9C 9D 8H KS JC 8C 8D 8S QC JD JH JS KC QD QH QS")?, 0)?
+    h.play(0, c("9C")?)?
+    h.play(1, c("9D")?)?
+    h.play(2, c("8H")?)?
+    h.play(3, c("KS")?)?
+    assert h.phase() == .Play
+    assert h.last_winner() == .Some(1) && h.turn() == 1
+}
+
+test "refused moves change nothing" {
+    let h = table_a()?
+    assert (try h.play(7, c("9C")?)).err() == .Some(MoveError.BadSeat)
+    assert (try h.play(1, c("9D")?)).err() == .Some(MoveError.NotYourTurn)
+    assert (try h.play(0, c("KS")?)).err() == .Some(MoveError.CardNotInHand)
+    assert (try h.end_trick(0)).err() == .Some(MoveError.WrongPhase)
+    assert h.trick().is_empty() && h.cards_of(0).len() == 4
+    h.play(0, c("9C")?)?
+    assert (try h.play(0, c("9C")?)).err() == .Some(MoveError.NotYourTurn)
+    h.play(1, c("9D")?)?
+    h.play(2, c("8H")?)?
+    h.play(3, c("KS")?)?
+    assert (try h.play(0, c("JC")?)).err() == .Some(MoveError.NotACut)
+    assert (try h.end_trick(1)).err() == .Some(MoveError.NotYourTurn)
+    assert (try h.end_trick(9)).err() == .Some(MoveError.BadSeat)
+    assert h.phase() == .LeaderChoice && h.trick().len() == 4
+}
