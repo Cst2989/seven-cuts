@@ -22,27 +22,29 @@ priv struct Look {
 }
 
 priv fn look(mut v: ui.View<Msg>) -> Look {
-    let cream = ui.Color.srgb(236, 226, 196, 1.0)
+    // the logo's colours: cream paper, knife-handle red, near-black green
+    let cream = ui.Color.srgb(242, 237, 225, 1.0)
     let gold = ui.Color.srgb(244, 196, 78, 1.0)
-    let dark = ui.Color.srgb(24, 20, 12, 1.0)
+    let red = ui.Color.srgb(229, 68, 58, 1.0)
+    let dark = ui.Color.srgb(15, 23, 20, 1.0)
     let shade = ui.Color.srgb(0, 0, 0, 0.28)
     Look {
         felt: v.style(ui.Style {
             gradient: .Some(ui.Gradient {
-                from: ui.Color.srgb(22, 112, 74, 1.0)
-                to: ui.Color.srgb(9, 62, 40, 1.0)
+                from: ui.Color.srgb(24, 96, 68, 1.0)
+                to: ui.Color.srgb(13, 44, 33, 1.0)
                 vertical: true
                 rim_alpha: 0.35
             })
             radius: 28.0
             border_w: 6.0
-            border: .Some(ui.Color.srgb(74, 46, 24, 1.0))
+            border: .Some(dark)
             pad: ui.Insets.all(22.0)
             shadow_blur: 30.0
             shadow_dy: 12.0
             shadow_alpha: 0.6
         })
-        title: v.style(ui.Style { color: .Some(gold), text_align: .Some(.Center), font: ui.Font { size_pt: 46.0, face: 1 } })
+        title: v.style(ui.Style { color: .Some(cream), text_align: .Some(.Center), font: ui.Font { size_pt: 46.0, face: 1 } })
         big: v.style(ui.Style { color: .Some(cream), text_align: .Some(.Center), font: ui.Font { size_pt: 22.0 } })
         body: v.style(ui.Style { color: .Some(cream), text_align: .Some(.Center), font: ui.Font { size_pt: 15.0 } })
         dim: v.style(ui.Style { color: .Some(ui.Color.srgb(170, 196, 178, 1.0)), text_align: .Some(.Center), font: ui.Font { size_pt: 13.0 } })
@@ -52,9 +54,9 @@ priv fn look(mut v: ui.View<Msg>) -> Look {
         gold: v.style(ui.Style { color: .Some(gold), text_align: .Some(.Center), font: ui.Font { size_pt: 15.0 } })
         warn: v.style(ui.Style { color: .Some(ui.Color.srgb(255, 190, 170, 1.0)), text_align: .Some(.Center), font: ui.Font { size_pt: 14.0 } })
         button: v.style(ui.Style {
-            bg: .Some(gold)
-            hover_bg: .Some(ui.Color.srgb(255, 216, 110, 1.0))
-            color: .Some(dark)
+            bg: .Some(red)
+            hover_bg: .Some(ui.Color.srgb(240, 92, 80, 1.0))
+            color: .Some(cream)
             radius: 12.0
             pad: ui.Insets.xy(22.0, 11.0)
             font: ui.Font { size_pt: 16.0 }
@@ -100,7 +102,13 @@ priv fn notice(m: Model, k: Look, mut v: ui.View<Msg>) {
     if !m.notice.is_empty() { line(mut v, "notice", m.notice, k.warn) }
 }
 
+/// The logo, large, for the screens that are not the table.
+priv fn draw_logo(mut v: ui.View<Msg>) {
+    v.surface("logo", 1000, .Fixed { pt: 144.0 }, .Fixed { pt: 180.0 })
+}
+
 priv fn draw_start(m: Model, k: Look, mut v: ui.View<Msg>) {
+    draw_logo(mut v)
     line(mut v, "title", T_TITLE, k.title)
     line(mut v, "tag", T_TAGLINE, k.dim)
     v.col("form", ui.Box { style: k.panel, w: .Fixed { pt: 340.0 }, gap: 14.0, align: .Center }) { mut v =>
@@ -118,6 +126,7 @@ priv fn draw_start(m: Model, k: Look, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_lobby(m: Model, k: Look, mut v: ui.View<Msg>) {
+    draw_logo(mut v)
     line(mut v, "title", "Table ${m.code}", k.title)
     line(mut v, "share", T_SHARE, k.dim)
     v.row("places", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
@@ -139,6 +148,7 @@ priv fn draw_lobby(m: Model, k: Look, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_gone(m: Model, k: Look, mut v: ui.View<Msg>) {
+    draw_logo(mut v)
     line(mut v, "title", T_TITLE, k.title)
     line(mut v, "gone", T_GONE, k.big)
     notice(m, k, mut v)
@@ -155,8 +165,9 @@ priv fn draw_seat(mut v: ui.View<Msg>, key: str, m: Model, view: rules.PlayerVie
     let shown = if cards > 8 { 8 } else { cards }
     v.col(key, ui.Box { style: if turn { k.seat_on } else { k.seat }, w: .Fixed { pt: 190.0 }, gap: 8.0, align: .Center }) { mut v =>
         line(mut v, "name", if here { name } else { "$name ($T_AWAY)" }, if turn { k.gold } else { k.body })
-        v.row("backs", ui.Box { w: .Hug, gap: 5.0, min_h: 44.0 }) { mut v =>
-            for i in 0..shown { draw_back(mut v, i, 30.0) }
+        v.row("backs", ui.Box { w: .Hug, gap: 3.0, min_h: 58.0 }) { mut v =>
+            // slots 100 and up: one per face-down card, grouped by seat
+            for i in 0..shown { draw_back(mut v, i, 40.0, 100 + seat.to_u32() * 16 + i.to_u32()) }
         }
         if !here { v.button_styled("free", T_RELEASE, k.small_button, Msg.Release(seat)) }
     }

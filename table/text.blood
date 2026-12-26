@@ -1,8 +1,8 @@
 /// Every word the player reads, in one place, so a second language is one file away.
 namespace table
 
-pub const T_TITLE: str = "Septica"
-pub const T_TAGLINE: str = "Two against two · first team to 100"
+pub const T_TITLE: str = "Seven Cuts"
+pub const T_TAGLINE: str = "Septica · two against two · first team to 100"
 pub const T_NAME: str = "Your name"
 pub const T_NEW_TABLE: str = "New table"
 pub const T_JOIN_TABLE: str = "Join table"

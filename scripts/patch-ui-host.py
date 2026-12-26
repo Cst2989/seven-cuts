@@ -9,7 +9,8 @@ This makes three small additions to the STAGED copies only; web/host/ stays pris
              package's own exports net_in / net_out through the host's input buffer.
   host.js    after the window opens: globalThis.bloodSurface = { ui, poke, onStep }.
              poke runs one step; net_in has already marked the screen for a rebuild.
-  host.js    at the end of every step: call bloodSurface.onStep, if set.
+  host.js    at the end of every step: call bloodSurface.onStep(frame), if set. The frame lists the
+             rectangles the screen reserved for pictures, which the page script fills with the logo.
 
 Each anchor must match exactly once, so a new Blood version fails loudly here
 instead of silently shipping an unpatched host.
@@ -55,5 +56,5 @@ if len(lines) != 1:
     sys.exit("patch-ui-host: expected one openWindow line in host.js")
 patch("host.js", lines[0] + "\n", "    globalThis.bloodSurface = { ui, poke: () => send(), onStep: null }\n")
 patch("host.js", "      timer = setTimeout(() => { timer = 0; send() }, waitMs)\n    }\n",
-      "    globalThis.bloodSurface?.onStep?.()\n")
+      "    globalThis.bloodSurface?.onStep?.(frame)\n")
 print(f"patched host in {out}")

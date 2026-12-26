@@ -82,11 +82,35 @@ function connect() {
   }
 }
 
+// The Blood screen cannot draw pictures in the browser, so it reserves rectangles and this
+// script lays the logo over each one. One <img> per reserved place, reused between frames.
+const art = new Map()
+function placeArt(frame) {
+  const host = document.getElementById('surface')
+  const seen = new Set()
+  for (const s of frame?.surfaces ?? []) {
+    if (!s.visible) continue
+    seen.add(s.slotId)
+    let img = art.get(s.slotId)
+    if (!img) {
+      img = document.createElement('img')
+      img.src = 'logo-mark.svg'
+      img.alt = ''
+      img.className = 'art'
+      host.appendChild(img)
+      art.set(s.slotId, img)
+    }
+    const [x, y, w, h] = s.rect
+    img.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;display:block`
+  }
+  for (const [id, img] of art) if (!seen.has(id)) img.style.display = 'none'
+}
+
 const wait = setInterval(() => {
   if (!globalThis.bloodSurface) return
   clearInterval(wait)
   surface = globalThis.bloodSurface
   // after every redraw, collect what the screen wants sent; not during it, so the frame is finished first
-  surface.onStep = () => queueMicrotask(drain)
+  surface.onStep = frame => { placeArt(frame); queueMicrotask(drain) }
   connect()
 }, 30)

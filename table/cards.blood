@@ -36,11 +36,11 @@ pub struct CardLook {
 
 pub fn draw_card(mut v: ui.View<Msg>, ix: u64, card: rules.Card, k: CardLook) {
     let red = card.suit is .Diamonds | .Hearts
-    let ink = if red { ui.Color.srgb(200, 32, 54, 1.0) } else { ui.Color.srgb(22, 26, 34, 1.0) }
+    let ink = if red { ui.Color.srgb(229, 68, 58, 1.0) } else { ui.Color.srgb(15, 23, 20, 1.0) }
     let gold = ui.Color.srgb(244, 196, 78, 1.0)
     let face = v.style(ui.Style {
         // dimmed cards are greyed, not see-through: piled cards must hide what is under them
-        bg: .Some(if k.dim { ui.Color.srgb(150, 168, 156, 1.0) } else { ui.Color.srgb(250, 247, 240, 1.0) })
+        bg: .Some(if k.dim { ui.Color.srgb(150, 168, 156, 1.0) } else { ui.Color.srgb(242, 237, 225, 1.0) })
         hover_bg: if k.playable { .Some(ui.Color.srgb(255, 255, 255, 1.0)) } else { .None }
         border_w: if k.ring { 3.0 } else { 1.0 }
         border: .Some(if k.ring { gold } else { ui.Color.srgb(196, 190, 176, 1.0) })
@@ -65,24 +65,20 @@ pub fn draw_card(mut v: ui.View<Msg>, ix: u64, card: rules.Card, k: CardLook) {
     }
 }
 
-/// A face-down card.
-pub fn draw_back(mut v: ui.View<Msg>, ix: u64, w: f32) {
+/// A face-down card: the brand's dark ground with the logo. `slot` names the place the page
+/// script lays the logo picture over; every back on screen needs its own number.
+pub fn draw_back(mut v: ui.View<Msg>, ix: u64, w: f32, slot: u32) {
     let back = v.style(ui.Style {
-        gradient: .Some(ui.Gradient {
-            from: ui.Color.srgb(150, 28, 44, 1.0)
-            to: ui.Color.srgb(92, 14, 28, 1.0)
-            vertical: true
-            rim_alpha: 0.5
-        })
+        bg: .Some(ui.Color.srgb(15, 23, 20, 1.0))
         border_w: 2.0
-        border: .Some(ui.Color.srgb(240, 232, 214, 1.0))
+        border: .Some(ui.Color.srgb(242, 237, 225, 1.0))
         radius: w * 0.12
+        pad: ui.Insets.all(3.0)
         shadow_blur: 6.0
         shadow_dy: 3.0
         shadow_alpha: 0.4
     })
-    let none = v.style(ui.Style {})
-    v.col_ix(ix, ui.Box { style: back, w: .Fixed { pt: w }, h: .Fixed { pt: w * 1.42 } }) { mut v =>
-        v.text("pattern", "", none)
+    v.col_ix(ix, ui.Box { style: back, w: .Fixed { pt: w }, h: .Fixed { pt: w * 1.42 }, align: .Center, justify: .Center }) { mut v =>
+        v.surface("logo", slot, .Fixed { pt: w - 8.0 }, .Fixed { pt: (w - 8.0) * 1.25 })
     }
 }

@@ -4,10 +4,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <!-- every file sits under /static/, whether the page was opened at / or at /t/CODE -->
 <base href="/static/">
-<title>Septica</title>
+<title>Seven Cuts</title>
+<link rel="icon" type="image/svg+xml" href="logo-icon.svg">
 <style>
   * { box-sizing: border-box }
-  :root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; color: #e9e6dc; background: radial-gradient(circle at 50% 30%, #1b2622, #090c0b) fixed }
+  :root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; color: #e9e6dc; background: radial-gradient(circle at 50% 30%, #17221d, #0F1714) fixed }
   body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 18px }
   main { width: min(100%, 1180px) }
   #surface { position: relative; overflow: hidden; user-select: none; touch-action: manipulation; height: max(660px, calc(100svh - 70px)) }
@@ -15,9 +16,10 @@
   :is(#access, #access-overlay) button { background: none; padding: 0; border: none; color: transparent }
   footer { margin-top: 8px; color: #6f7773; font-size: 11px; display: flex; justify-content: space-between }
   #error { color: #ffb6b5 }
+  .art { position: absolute; pointer-events: none; object-fit: contain }
 </style>
 <main>
-  <div id="surface" role="group" aria-label="Septica table">
+  <div id="surface" role="group" aria-label="Seven Cuts table">
     <canvas id="back" aria-hidden="true"></canvas>
     <canvas id="labels" aria-hidden="true"></canvas>
     <div id="access"></div>
