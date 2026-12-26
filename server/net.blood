@@ -1,0 +1,298 @@
+/// Socket plumbing: WebSocket frames in, room messages out.
+/// The structure is the one proven in proofs/ws_echo. Nothing here may trap:
+/// a trap exits the process and drops every table.
+namespace server
+
+const TICK_MS: u64 = 5
+/// Largest message a browser may send. Real messages are far smaller.
+const MAX_PAYLOAD: u64 = 8192
+const MAX_QUEUED: u64 = 1048576
+/// A ping goes out this often so a quiet table is not mistaken for a dead one.
+const PING_MS: u64 = 25000
+/// No frame at all for this long, pings included, means the browser is gone.
+const DEAD_MS: u64 = 60000
+const CLOSE_GRACE_MS: u64 = 5000
+const EXPIRE_EVERY_MS: u64 = 60000
+/// Close code sent to a tab whose seat was taken over by a newer tab.
+const CLOSE_REPLACED: u16 = 4000
+
+/// One upgraded connection. The descriptor is a plain number so this can live in a Vec.
+pub struct WsConn {
+    pub id: u64
+    pub fd: i32
+    pub rx: std.bytes.Bytes
+    pub tx: std.bytes.Bytes
+    pub sent: u64
+    pub msg: std.bytes.Bytes
+    pub msg_opcode: u8
+    pub closing: bool
+    pub dead: bool
+    pub last_ms: u64
+    pub last_ping_ms: u64
+}
+
+/// The single owner of every connection and every table.
+pub struct Hub {
+    pub conns: Vec<WsConn>
+    pub next_id: u64
+    pub rooms: Rooms
+    pub web: str
+    pub last_expire_ms: u64
+}
+
+/// One complete text message and the connection it came from.
+pub struct Inbound {
+    pub from: u64
+    pub text: str
+}
+
+/// `later - earlier`, or 0 when the clock reads backwards. A bare `-` would trap.
+fn since(later: u64, earlier: u64) -> u64 {
+    if later > earlier { later - earlier } else { 0 }
+}
+
+fn queue_frame(mut c: WsConn, opcode: u8, payload: [u8]) {
+    if c.dead || c.closing { return }
+    if since(c.tx.len(), c.sent) + payload.len() > MAX_QUEUED {
+        c.dead = true
+        return
+    }
+    http.ws_encode_frame_into(mut c.tx, true, opcode, payload, .None)
+}
+
+fn queue_text(mut c: WsConn, text: str) {
+    queue_frame(mut c, http.WS_OPCODE_TEXT, std.bytes.of_str(text))
+}
+
+fn queue_close(mut c: WsConn, code: u16) {
+    let body = std.bytes.Bytes.new()
+    body.push_u16_be(code)
+    queue_frame(mut c, http.WS_OPCODE_CLOSE, body.view_of())
+    c.closing = true
+}
+
+/// Handles one frame. Control frames are answered here; a whole text message goes to `inbox`.
+fn on_frame(mut c: WsConn, frame: http.WsFrame, mut inbox: Vec<Inbound>) {
+    if !frame.masked {
+        queue_close(mut c, 1002)
+        return
+    }
+    let op = frame.opcode
+    if op == http.WS_OPCODE_PING {
+        queue_frame(mut c, http.WS_OPCODE_PONG, frame.payload)
+        return
+    }
+    if op == http.WS_OPCODE_PONG { return }
+    if op == http.WS_OPCODE_CLOSE {
+        queue_close(mut c, 1000)
+        return
+    }
+    if op == http.WS_OPCODE_CONTINUATION {
+        if c.msg_opcode == 0 {
+            queue_close(mut c, 1002)
+            return
+        }
+    } else {
+        if c.msg_opcode != 0 {
+            queue_close(mut c, 1002)
+            return
+        }
+        c.msg_opcode = op
+    }
+    if c.msg.len() + frame.payload.len() > MAX_PAYLOAD {
+        queue_close(mut c, 1009)
+        return
+    }
+    c.msg.push_bytes(frame.payload)
+    if !frame.fin { return }
+    let opcode = c.msg_opcode
+    c.msg_opcode = 0
+    if opcode == http.WS_OPCODE_TEXT {
+        let text: str = c.msg.to_str() ?? ""
+        if text.len() == c.msg.len() {
+            inbox.push(Inbound { from: c.id, text })
+        } else {
+            queue_close(mut c, 1007)
+        }
+    } else {
+        queue_close(mut c, 1003)
+    }
+    c.msg.clear()
+}
+
+/// Decodes every complete frame waiting in `c.rx`; a partial frame stays buffered.
+fn drain_frames(mut c: WsConn, mut inbox: Vec<Inbound>) {
+    while !c.dead && !c.closing {
+        let decoded: http.WsDecoded = http.ws_decode_frame(c.rx.view_of(), MAX_PAYLOAD)
+        match decoded {
+            .Incomplete => break
+            .Frame { frame, consumed } => {
+                c.rx.consume(consumed)
+                on_frame(mut c, frame, mut inbox)
+            }
+            .TooLarge { len: _, max: _ } => queue_close(mut c, 1009)
+            .Malformed => queue_close(mut c, 1002)
+        }
+    }
+}
+
+/// Reads what the socket has without blocking. Marks the connection dead on EOF or error.
+fn read_ready(mut c: WsConn, now_ms: u64) needs { std.sys.Net } {
+    let fd: std.os.Fd = std.os.from_raw(c.fd)
+    defer { let _ = std.os.into_raw(move fd) }
+    while !c.dead {
+        let before = c.rx.len()
+        let got: Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(fd, mut c.rx, 16384)
+        match got {
+            .Ok(n) => {
+                if n == 0 || c.rx.len() == before {
+                    c.dead = true
+                } else {
+                    c.last_ms = now_ms
+                    if c.rx.len() > MAX_PAYLOAD + 64 { break }
+                }
+            }
+            .Err(e) => {
+                if !(e.kind is .WouldBlock) { c.dead = true }
+                break
+            }
+        }
+    }
+}
+
+/// Sends queued bytes without blocking; the rest waits for the next turn.
+fn flush(mut c: WsConn) needs { std.sys.Net } {
+    if c.dead { return }
+    let fd: std.os.Fd = std.os.from_raw(c.fd)
+    defer { let _ = std.os.into_raw(move fd) }
+    while c.sent < c.tx.len() {
+        let wrote: Result<u64, std.sys.IoError> = try std.sys.Net.send_from(fd, c.tx, c.sent)
+        match wrote {
+            .Ok(n) => {
+                if n == 0 { break }
+                c.sent += n
+            }
+            .Err(e) => {
+                if !(e.kind is .WouldBlock) { c.dead = true }
+                break
+            }
+        }
+    }
+    if c.sent >= c.tx.len() {
+        c.tx.clear()
+        c.sent = 0
+        if c.closing { c.dead = true }
+    }
+}
+
+/// Queues every room message on its connection, and a close for replaced tabs.
+fn deliver(mut h: Hub, out: Outbox) {
+    for o in out.msgs {
+        let text = rules.encode_server(o.msg)
+        for c in mut h.conns {
+            if c.id == o.conn { queue_text(mut c, text) }
+        }
+    }
+    for id in out.close {
+        for c in mut h.conns {
+            if c.id == id { queue_close(mut c, CLOSE_REPLACED) }
+        }
+    }
+}
+
+/// One turn: read, decode, let the rooms act, send, and drop dead connections.
+fn pump_hub(mut h: Hub, now_ms: u64) needs { std.sys.Net } {
+    let inbox: Vec<Inbound> = []
+    for c in mut h.conns {
+        read_ready(mut c, now_ms)
+        // frames that arrived before EOF still count
+        drain_frames(mut c, mut inbox)
+        let quiet_ms = since(now_ms, c.last_ms)
+        if !c.dead && !c.closing {
+            if quiet_ms > DEAD_MS {
+                c.dead = true
+            } else if since(now_ms, c.last_ping_ms) > PING_MS {
+                queue_frame(mut c, http.WS_OPCODE_PING, [])
+                c.last_ping_ms = now_ms
+            }
+        }
+        // a peer that never reads our close frame is dropped anyway
+        if c.closing && quiet_ms > CLOSE_GRACE_MS { c.dead = true }
+    }
+    let out = Outbox.new()
+    for m in inbox { h.rooms.on_text(m.from, m.text, now_ms, mut out) }
+    deliver(mut h, out)
+    for c in mut h.conns { flush(mut c) }
+
+    let gone: Vec<u64> = []
+    for c in h.conns {
+        if c.dead {
+            std.sys.Net.close_quiet(std.os.from_raw(c.fd))
+            gone.push(c.id)
+        }
+    }
+    if !gone.is_empty() {
+        h.conns.retain({ c => !c.dead })
+        // tell the tables; what they say goes out on the next turn
+        let after = Outbox.new()
+        for id in gone { h.rooms.on_close(id, now_ms, mut after) }
+        deliver(mut h, after)
+    }
+    if since(now_ms, h.last_expire_ms) > EXPIRE_EVERY_MS {
+        h.last_expire_ms = now_ms
+        let _ = h.rooms.expire(now_ms)
+    }
+}
+
+/// The server's one piece of shared state, behind a service so handlers and the timer reach it.
+pub service Table {
+    fn configure(seed: u64, web: str)
+    fn web() -> str
+    fn adopt(fd: i32, early: [u8], now_ms: u64)
+    fn pump(now_ms: u64)
+    fn health() -> str
+}
+
+pub layer Table.Live: Table needs { std.sys.Net } {
+    let hub: std.sync.Mutex<Hub> = std.sync.Mutex.new(Hub { conns: [], next_id: 1, rooms: Rooms.new(1), web: "out/web", last_expire_ms: 0 })
+
+    fn configure(seed: u64, web: str) {
+        hub.with { mut h =>
+            h.rooms = Rooms.new(seed)
+            h.web = web.clone()
+        }
+    }
+
+    fn web() -> str {
+        hub.with { mut h => h.web.clone() }
+    }
+
+    fn adopt(fd: i32, early: [u8], now_ms: u64) {
+        hub.with { mut h =>
+            let c = WsConn {
+                id: h.next_id
+                fd
+                rx: std.bytes.Bytes.new()
+                tx: std.bytes.Bytes.new()
+                sent: 0
+                msg: std.bytes.Bytes.new()
+                msg_opcode: 0
+                closing: false
+                dead: false
+                last_ms: now_ms
+                last_ping_ms: now_ms
+            }
+            c.rx.push_bytes(early)
+            h.next_id += 1
+            h.conns.push(move c)
+        }
+    }
+
+    fn pump(now_ms: u64) {
+        hub.with { mut h => pump_hub(mut h, now_ms) }
+    }
+
+    fn health() -> str {
+        hub.with { mut h => "ok rooms=${h.rooms.len()} conns=${h.conns.len()}\n" }
+    }
+}

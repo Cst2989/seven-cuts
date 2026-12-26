@@ -1,0 +1,87 @@
+/// The program: page files, the game socket, and a health line, all on one port.
+namespace server
+
+const PORT: u16 = 8787
+
+const ROUTE_PAGE: u32 = 0
+const ROUTE_WS: u32 = 1
+const ROUTE_STATIC: u32 = 2
+const ROUTE_HEALTH: u32 = 3
+const ROUTE_TABLE_PAGE: u32 = 4
+
+fn upgrade_outcome(req: http.Request) -> http.Outcome {
+    let key: str = req.header("Sec-WebSocket-Key") ?? ""
+    let accept = http.websocket_accept_key(key)
+    let wants_ws = std.text.ascii_lower_str(req.header("Upgrade") ?? "") == "websocket"
+    if accept.is_empty() || !wants_ws {
+        return http.Outcome.Reply(http.Response.text(400, "expected a WebSocket upgrade\n"))
+    }
+    let head = http.ResponseHead.new(101)
+    let bad = (try head.headers.set("Connection", "Upgrade")).is_err()
+        || (try head.headers.set("Upgrade", "websocket")).is_err()
+        || (try head.headers.set("Sec-WebSocket-Accept", accept)).is_err()
+    if bad { return http.Outcome.Reply(http.Response.text(500, "could not upgrade\n")) }
+    http.Outcome.Upgrade { head: move head }
+}
+
+pub layer GameExchange: http.Exchange needs { Table, std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", ROUTE_PAGE)?
+        b.add(.Get, "/ws", ROUTE_WS)?
+        b.add(.Get, "/static/*path", ROUTE_STATIC)?
+        b.add(.Get, "/health", ROUTE_HEALTH)?
+        b.add(.Get, "/t/*code", ROUTE_TABLE_PAGE)?
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, body: http.CompletedBody) -> http.Outcome {
+        if http.unmatched_response(req) is .Some(answer) { return http.Outcome.Reply(move answer) }
+        let web = std.path.OsPath.from_str(Table.web())
+        match req.route_id {
+            1 => upgrade_outcome(req)
+            2 => {
+                let rel: str = req.param(0) ?? ""
+                http.Outcome.Reply(http.serve_file(web, "/$rel", req))
+            }
+            3 => http.Outcome.Reply(http.Response.text(200, Table.health()))
+            // the start page and every invite link are the same page
+            _ => http.Outcome.Reply(http.serve_file(web, "/index.html", req))
+        }
+    }
+
+    fn on_upgrade(meta: http.RequestMeta, flight: http.FlightId, move detached: http.DetachedConn) -> Option<http.DetachedConn> {
+        let (fd, early): (std.os.Fd, std.bytes.Bytes) = http.DetachedConn.into_fd(move detached)
+        if (try std.sys.Net.set_nonblocking(fd, true)).is_err() {
+            // a blocking socket would stall every table
+            std.sys.Net.close_quiet(move fd)
+            return .None
+        }
+        let raw = std.os.into_raw(move fd)
+        Table.adopt(raw, early.view_of(), std.sys.Clock.now() / 1000000)
+        .None
+    }
+}
+
+pub layer GameTicker: http.Ticker needs { Table } {
+    fn on_tick(now_ms: u64) -> http.TickAction {
+        Table.pump(now_ms)
+        .Continue
+    }
+}
+
+/// Eight bytes from the operating system, so nobody can guess a deal, a code or a token.
+fn entropy() -> u64 needs { std.sys.Random } fails { std.os.Errno } {
+    let seed: u64 = 0
+    for b in std.sys.Random.bytes(8)? { seed = (seed << 8) | b.to_u64() }
+    seed
+}
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict, std.os.Errno } {
+    provide { std.sys.Host, http.WorkerLane.None, http.PipeLane.None, http.SseHub.None, Table.Live, GameExchange, GameTicker } {
+        let web: str = std.os.env("SEPTICA_WEB") ?? "out/web"
+        let open: str = std.os.env("SEPTICA_ADDR") ?? ""
+        let addr = if open == "any" { http.ANY_ADDR } else { http.LOOPBACK }
+        Table.configure(entropy()?, web)
+        std.sys.Stdio.eprintln("septica: http://127.0.0.1:$PORT  (pages from $web)")
+        http.serve_exchange(PORT, http.ServeOptions { addr, tick_ms: .Some(TICK_MS) })?
+    }
+}

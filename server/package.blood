@@ -1,7 +1,9 @@
 /// The Septica game server: rooms, invites and the WebSocket program.
 Package {
     name: "server"
+    entry: "server.main"
     deps: [
         Dep { name: "rules", source: .Path { path: "../rules" } }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
 }
