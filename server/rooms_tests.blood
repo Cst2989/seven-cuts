@@ -1,0 +1,133 @@
+namespace server
+
+priv fn send(mut rs: Rooms, conn: u64, msg: rules.ClientMsg, now_ms: u64) -> Outbox {
+    let out = Outbox.new()
+    rs.on_text(conn, std.json.encode(msg), now_ms, mut out)
+    out
+}
+
+priv fn welcome_code(out: Outbox) -> str {
+    for o in out.msgs {
+        if o.msg is .Welcome { code, .. } { return code.clone() }
+    }
+    ""
+}
+
+priv fn first_refusal(out: Outbox) -> str {
+    for o in out.msgs {
+        if o.msg is .Refused(reason) { return reason.clone() }
+    }
+    ""
+}
+
+priv fn games(out: Outbox) -> u64 {
+    let n: u64 = 0
+    for o in out.msgs {
+        if o.msg is .Game { .. } { n += 1 }
+    }
+    n
+}
+
+/// Creates a table on connection `base` and fills it with base+1 to base+3.
+priv fn fill(mut rs: Rooms, base: u64) -> (str, Outbox) {
+    let code = welcome_code(send(mut rs, base, .Create("Ana"), 10))
+    let out = Outbox.new()
+    for i in 1..4u64 {
+        out = send(mut rs, base + i, .Join { code: code.clone(), name: "P$i", token: "" }, 11)
+    }
+    (code, out)
+}
+
+test "create then join by code in lower case reaches the same table" {
+    let rs = Rooms.new(7)
+    let code = welcome_code(send(mut rs, 1, .Create("Ana"), 10))
+    assert code.len() == 6 && rs.len() == 1
+    let lower = std.text.ascii_lower_str(code)
+    assert lower != code
+    let out = send(mut rs, 2, .Join { code: lower, name: "Ion", token: "" }, 11)
+    assert welcome_code(out) == code
+    assert out.msgs.len() == 3 && rs.len() == 1
+}
+
+test "four joins through text start one game" {
+    let rs = Rooms.new(7)
+    let pair = fill(mut rs, 1)
+    assert games(pair.1) == 4
+}
+
+test "tokens differ for each player" {
+    let rs = Rooms.new(7)
+    let tokens: Set<str> = Set.new()
+    let first = send(mut rs, 1, .Create("Ana"), 10)
+    let code = welcome_code(first)
+    for o in first.msgs {
+        if o.msg is .Welcome { token, .. } {
+            assert token.len() == 24
+            tokens.insert(token.clone())
+        }
+    }
+    for i in 2..5u64 {
+        for o in send(mut rs, i, .Join { code: code.clone(), name: "P$i", token: "" }, 11).msgs {
+            if o.msg is .Welcome { token, .. } { tokens.insert(token.clone()) }
+        }
+    }
+    assert tokens.len() == 4
+}
+
+test "unknown code, bad text and messages before joining are refused" {
+    let rs = Rooms.new(7)
+    assert first_refusal(send(mut rs, 1, .Join { code: "NOPE22", name: "Ana", token: "" }, 10)) == "no such table"
+    let out = Outbox.new()
+    rs.on_text(1, "{not json", 10, mut out)
+    assert first_refusal(out) == "bad message"
+    assert first_refusal(send(mut rs, 1, .EndTrick, 10)) == "join first"
+    assert first_refusal(send(mut rs, 1, .Create("   "), 10)) == "name must be 1 to 20 characters"
+    assert rs.len() == 0
+}
+
+test "a seated connection cannot create or join another table" {
+    let rs = Rooms.new(7)
+    let code = welcome_code(send(mut rs, 1, .Create("Ana"), 10))
+    assert first_refusal(send(mut rs, 1, .Create("Ana"), 10)) == "already joined"
+    assert first_refusal(send(mut rs, 1, .Join { code, name: "Ana", token: "" }, 10)) == "already joined"
+    assert rs.len() == 1
+}
+
+test "two tables do not see each other's messages" {
+    let rs = Rooms.new(7)
+    let a = fill(mut rs, 1)
+    let b = fill(mut rs, 11)
+    assert a.0 != b.0 && rs.len() == 2
+    let out = Outbox.new()
+    rs.on_close(12, 20, mut out)
+    assert out.msgs.len() == 3
+    for o in out.msgs { assert o.conn > 10 }
+}
+
+test "only empty old tables expire" {
+    let rs = Rooms.new(7)
+    let _ = fill(mut rs, 1)
+    let _ = fill(mut rs, 11)
+    let out = Outbox.new()
+    for conn in 1..5u64 { rs.on_close(conn, 1000, mut out) }
+    // a clock that went backwards must not trap or expire anything
+    assert rs.expire(5) == 0
+    assert rs.expire(1000 + 7200000) == 0
+    assert rs.expire(1000 + 7200001) == 1
+    assert rs.len() == 1
+    assert rs.expire(99999999999) == 0
+}
+
+test "codes use the alphabet and differ" {
+    let state: u64 = 99
+    let seen: Set<str> = Set.new()
+    for _ in 0..1000u64 {
+        let code = random_code(mut state, 6)
+        assert code.len() == 6
+        for b in std.bytes.of_str(code) {
+            assert std.bytes.of_str("ABCDEFGHJKMNPQRSTUVWXYZ23456789").contains(b)
+        }
+        seen.insert(code)
+    }
+    assert seen.len() > 990
+}

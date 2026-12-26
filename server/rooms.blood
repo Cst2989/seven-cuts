@@ -1,0 +1,116 @@
+/// Every table on this server, and which connection sits at which.
+namespace server
+
+/// A table nobody is connected to is removed after this long.
+pub const IDLE_MS: u64 = 7200000
+
+priv const ALPHABET: str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+pub struct Rooms {
+    /// A handful of tables among friends: a list is enough.
+    priv rooms: Vec<Room>
+    /// Random state for codes, tokens and deals. Advances on every use.
+    priv state: u64
+}
+
+pub fn Rooms.new(seed: u64) -> Rooms { Rooms { rooms: [], state: next_random(seed) } }
+
+pub fn Rooms.len(rs: Rooms) -> u64 { rs.rooms.len() }
+
+/// `len` characters that are easy to read aloud (no I, L, O, 0 or 1).
+pub fn random_code(mut state: u64, len: u64) -> str {
+    let letters = std.bytes.of_str(ALPHABET)
+    let code = ""
+    for _ in 0..len {
+        state = next_random(state)
+        // high bits: the low bits of xorshift are its weakest
+        let b = letters[(state >> 24) % letters.len()]
+        if b < 128 { std.text.push_byte(mut code, b) }
+    }
+    code
+}
+
+priv fn Rooms.room_of(rs: Rooms, conn: u64) -> Option<u64> {
+    for i in 0..rs.rooms.len() {
+        if rs.rooms[i].seat_of(conn).is_some() { return .Some(i) }
+    }
+    .None
+}
+
+priv fn Rooms.by_code(rs: Rooms, code: str) -> Option<u64> {
+    let wanted = std.text.ascii_upper_str(code.trim())
+    for i in 0..rs.rooms.len() {
+        if rs.rooms[i].code() == wanted { return .Some(i) }
+    }
+    .None
+}
+
+priv fn refuse(mut out: Outbox, conn: u64, reason: str) {
+    out.msgs.push(Out { conn, msg: .Refused(reason.clone()) })
+}
+
+/// One text message from a browser.
+pub fn Rooms.on_text(mut rs: Rooms, conn: u64, text: str, now_ms: u64, mut out: Outbox) {
+    let decoded: Result<rules.ClientMsg, rules.BadMessage> = try rules.decode_client(text)
+    let .Ok(msg) = decoded else {
+        refuse(mut out, conn, "bad message")
+        return
+    }
+    let seed = next_random(rs.state)
+    rs.state = seed
+    let seated = rs.room_of(conn)
+    match msg {
+        .Create(name) => {
+            if seated.is_some() {
+                refuse(mut out, conn, "already joined")
+                return
+            }
+            let code = random_code(mut rs.state, 6)
+            for _ in 0..20u64 {
+                if rs.by_code(code).is_none() { break }
+                code = random_code(mut rs.state, 6)
+            }
+            let token = random_code(mut rs.state, 24)
+            let room = Room.new(code, now_ms)
+            room.join(conn, name, "", token, seed, now_ms, mut out)
+            // a refused name leaves nobody at the table: do not keep it
+            if room.connected_count() > 0 { rs.rooms.push(room) }
+        }
+        .Join { code, name, token } => {
+            if seated.is_some() {
+                refuse(mut out, conn, "already joined")
+                return
+            }
+            let .Some(ix) = rs.by_code(code) else {
+                refuse(mut out, conn, "no such table")
+                return
+            }
+            let fresh = random_code(mut rs.state, 24)
+            rs.rooms[ix].join(conn, name, token, fresh, seed, now_ms, mut out)
+        }
+        _ => {
+            let .Some(ix) = seated else {
+                refuse(mut out, conn, "join first")
+                return
+            }
+            rs.rooms[ix].handle(conn, msg, seed, now_ms, mut out)
+        }
+    }
+}
+
+/// A connection closed or died.
+pub fn Rooms.on_close(mut rs: Rooms, conn: u64, now_ms: u64, mut out: Outbox) {
+    let .Some(ix) = rs.room_of(conn) else { return }
+    rs.rooms[ix].drop_conn(conn, now_ms, mut out)
+}
+
+/// Removes tables nobody is connected to that have been quiet for over `IDLE_MS`. Returns how many.
+pub fn Rooms.expire(mut rs: Rooms, now_ms: u64) -> u64 {
+    let before = rs.rooms.len()
+    rs.rooms.retain({ r =>
+        let last = r.last_active_ms()
+        // a clock that reads earlier than the last activity means "not idle"
+        r.connected_count() > 0 || now_ms <= last || now_ms - last <= IDLE_MS
+    })
+    before - rs.rooms.len()
+}

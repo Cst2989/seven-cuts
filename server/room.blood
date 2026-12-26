@@ -76,7 +76,7 @@ priv fn reason_for(e: rules.MoveError) -> str {
     }
 }
 
-priv fn next_random(x: u64) -> u64 {
+pub fn next_random(x: u64) -> u64 {
     let y: u64 = if x == 0 { 0x9E37_79B9_7F4A_7C15 } else { x }
     y ^= y << 13
     y ^= y >> 7
@@ -84,7 +84,7 @@ priv fn next_random(x: u64) -> u64 {
     y
 }
 
-priv fn Room.seat_of(r: Room, conn: u64) -> Option<u64> {
+pub fn Room.seat_of(r: Room, conn: u64) -> Option<u64> {
     for i in 0..r.players.len() {
         if r.players[i].conn == .Some(conn) { return .Some(i) }
     }
