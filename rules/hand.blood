@@ -1,0 +1,80 @@
+/// One hand of Septica: the deal, the trick in play and the cards each team has taken.
+namespace rules
+
+@derive(Copy, std.Eq, std.Show, std.Json)
+pub enum Phase { Play, LeaderChoice, Done }
+
+@derive(Copy, std.Eq, std.Show)
+pub enum MoveError { BadSeat, BadDeal, NotYourTurn, CardNotInHand, NotACut, WrongPhase }
+
+/// One card of a trick and the seat that played it.
+@derive(Copy, std.Eq, std.Show, std.Json)
+pub struct Played {
+    pub seat: u8
+    pub card: Card
+}
+
+pub struct Hand {
+    priv hands: Vec<Vec<Card>>
+    priv pile: Vec<Card>
+    priv drawn: u64
+    priv trick: Vec<Played>
+    priv last: Vec<Played>
+    priv last_winner: Option<u8>
+    priv leader: u8
+    priv turn: u8
+    priv phase: Phase
+    priv points: [u64; 2]
+    priv won: [u64; 2]
+}
+
+/// Deals 32 cards. `deck[i]` for `i < 16` goes to seat `(leader + i) % 4`; the rest is the pile.
+pub fn Hand.deal(move deck: Vec<Card>, leader: u8) -> Hand fails { MoveError } {
+    if leader > 3 { fail MoveError.BadSeat }
+    if deck.len() != 32 { fail MoveError.BadDeal }
+    let hands: Vec<Vec<Card>> = [[], [], [], []]
+    for i in 0..16u64 {
+        hands[(leader.to_u64() + i) % 4].push(deck[i])
+    }
+    Hand {
+        hands
+        pile: deck
+        drawn: 16
+        trick: []
+        last: []
+        last_winner: .None
+        leader
+        turn: leader
+        phase: .Play
+        points: [0, 0]
+        won: [0, 0]
+    }
+}
+
+pub fn Hand.phase(h: Hand) -> Phase { h.phase }
+
+/// The seat that led the trick in play.
+pub fn Hand.leader(h: Hand) -> u8 { h.leader }
+
+/// The seat that must act. In `LeaderChoice` it is the leader.
+pub fn Hand.turn(h: Hand) -> u8 { h.turn }
+
+/// The cards `seat` holds. Empty for a seat outside 0 to 3.
+pub fn Hand.cards_of(h: Hand, seat: u8) -> Vec<Card> {
+    if seat > 3 { return [] }
+    h.hands[seat.to_u64()].clone()
+}
+
+/// The cards of the trick in play, oldest first.
+pub fn Hand.trick(h: Hand) -> Vec<Played> { h.trick.clone() }
+
+pub fn Hand.pile_len(h: Hand) -> u64 { h.pile.len() - h.drawn }
+
+pub fn Hand.team_points(h: Hand, team: u8) -> u64 {
+    if team > 1 { 0 } else { h.points[team.to_u64()] }
+}
+
+/// How many cards `team` has taken.
+pub fn Hand.won_count(h: Hand, team: u8) -> u64 {
+    if team > 1 { 0 } else { h.won[team.to_u64()] }
+}

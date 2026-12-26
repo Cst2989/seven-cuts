@@ -1,0 +1,25 @@
+namespace rules
+
+test "dealing gives four cards each and a pile of sixteen" {
+    let h = table_a()?
+    assert h.phase() == .Play
+    assert h.leader() == 0 && h.turn() == 0
+    assert h.cards_of(0) == parse_cards("9C 9H JC QC")?
+    assert h.cards_of(3) == parse_cards("KS 8S JS QS")?
+    assert h.pile_len() == 16
+    assert h.trick().is_empty()
+    assert h.team_points(0) == 0 && h.won_count(1) == 0
+}
+
+test "the first card goes to the leader" {
+    let h = Hand.deal(stacked_deck("9C 9D 8H KS")?, 2)?
+    assert h.turn() == 2
+    assert h.cards_of(2)[0] == parse_card("9C")?
+    assert h.cards_of(1)[0] == parse_card("KS")?
+}
+
+test "a bad deal is refused" {
+    assert (try Hand.deal(parse_cards("9C 9D")?, 0)).err() == .Some(MoveError.BadDeal)
+    assert (try Hand.deal(full_deck(), 4)).err() == .Some(MoveError.BadSeat)
+    assert table_a()?.cards_of(9).is_empty()
+}

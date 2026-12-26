@@ -1,0 +1,9 @@
+namespace rules
+
+/// seat 0: 9C 9H JC QC   seat 1: 9D 8C JD QD
+/// seat 2: 8H 8D JH QH   seat 3: KS 8S JS QS
+priv fn table_a() -> Hand fails { BadCard, MoveError } {
+    Hand.deal(stacked_deck("9C 9D 8H KS 9H 8C 8D 8S JC JD JH JS QC QD QH QS")?, 0)?
+}
+
+priv fn c(text: str) -> Card fails { BadCard } { parse_card(text)? }
