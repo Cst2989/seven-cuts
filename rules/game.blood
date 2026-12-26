@@ -1,0 +1,82 @@
+/// A match: hands played one after another until a team reaches the target.
+namespace rules
+
+/// Points a team needs to win the match.
+pub const TARGET: u64 = 100
+
+@derive(Copy, std.Eq, std.Show, std.Json)
+pub enum MatchStatus { Playing, HandOver, Won { team: u8 } }
+
+pub struct Match {
+    priv hand: Hand
+    priv scores: [u64; 2]
+    priv hands_played: u64
+    priv first_leader: u8
+    priv status: MatchStatus
+}
+
+/// Starts a match by dealing a deck shuffled from `seed`.
+pub fn Match.start(seed: u64, first_leader: u8) -> Match fails { MoveError } {
+    Match.resume(0, 0, 0, seed, first_leader)?
+}
+
+/// Starts from given scores and a count of hands already played.
+pub fn Match.resume(score0: u64, score1: u64, hands_played: u64, seed: u64, first_leader: u8) -> Match fails { MoveError } {
+    if first_leader > 3 { fail MoveError.BadSeat }
+    let leader = ((first_leader.to_u64() + hands_played) % 4).to_u8()
+    Match {
+        hand: Hand.deal(shuffled_deck(seed), leader)?
+        scores: [score0, score1]
+        hands_played
+        first_leader
+        status: .Playing
+    }
+}
+
+/// The hand in play, or the one just finished.
+pub fn Match.hand(m: Match) -> view Hand { m.hand }
+
+pub fn Match.status(m: Match) -> MatchStatus { m.status }
+
+/// Points from finished hands. The hand in play keeps its own count.
+pub fn Match.score(m: Match, team: u8) -> u64 {
+    if team > 1 { 0 } else { m.scores[team.to_u64()] }
+}
+
+pub fn Match.hands_played(m: Match) -> u64 { m.hands_played }
+
+pub fn Match.play(mut m: Match, seat: u8, card: Card) fails { MoveError } {
+    if m.status != MatchStatus.Playing { fail MoveError.WrongPhase }
+    m.hand.play(seat, card)?
+    m.settle()
+}
+
+pub fn Match.end_trick(mut m: Match, seat: u8) fails { MoveError } {
+    if m.status != MatchStatus.Playing { fail MoveError.WrongPhase }
+    m.hand.end_trick(seat)?
+    m.settle()
+}
+
+/// Deals the next hand. The lead passes one seat clockwise each hand.
+pub fn Match.next_hand(mut m: Match, seed: u64) fails { MoveError } {
+    if m.status != MatchStatus.HandOver { fail MoveError.WrongPhase }
+    let leader = ((m.first_leader.to_u64() + m.hands_played) % 4).to_u8()
+    m.hand = Hand.deal(shuffled_deck(seed), leader)?
+    m.status = .Playing
+}
+
+/// When the hand is done, adds its points and decides whether the match is won.
+priv fn Match.settle(mut m: Match) {
+    if m.hand.phase() != Phase.Done { return }
+    m.scores[0] += m.hand.team_points(0)
+    m.scores[1] += m.hand.team_points(1)
+    m.hands_played += 1
+    let reached = m.scores[0] >= TARGET || m.scores[1] >= TARGET
+    m.status = if !reached || m.scores[0] == m.scores[1] {
+        MatchStatus.HandOver
+    } else if m.scores[0] > m.scores[1] {
+        MatchStatus.Won(0)
+    } else {
+        MatchStatus.Won(1)
+    }
+}

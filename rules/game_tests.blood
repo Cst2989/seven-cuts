@@ -1,0 +1,79 @@
+namespace rules
+
+/// Plays random legal moves until the hand in play is over.
+priv fn finish_hand(mut m: Match, mut t: std.Tape) fails { MoveError } {
+    for _ in 0..400u64 {
+        if m.status() != MatchStatus.Playing { break }
+        let seat = m.hand().turn()
+        if m.hand().phase() == Phase.LeaderChoice {
+            m.end_trick(seat)?
+        } else {
+            let options = m.hand().legal_cards(seat)
+            m.play(seat, options[t.pick(options.len())])?
+        }
+    }
+}
+
+test "a finished hand adds its 8 points to the scores" (seed: u64, mut t: std.Tape) {
+    let m = Match.start(seed, 1)?
+    assert m.status() == .Playing && m.score(0) == 0
+    finish_hand(mut m, mut t)?
+    assert m.status() == .HandOver
+    assert m.score(0) + m.score(1) == 8
+    assert m.hands_played() == 1
+    assert (try m.play(0, Card { rank: .Seven, suit: .Clubs })).err() == .Some(MoveError.WrongPhase)
+    assert (try m.end_trick(0)).err() == .Some(MoveError.WrongPhase)
+}
+
+test "the lead passes one seat clockwise each hand" (seed: u64, mut t: std.Tape) {
+    let m = Match.start(seed, 3)?
+    assert m.hand().leader() == 3
+    assert (try m.next_hand(5)).err() == .Some(MoveError.WrongPhase)
+    finish_hand(mut m, mut t)?
+    m.next_hand(seed + 1)?
+    assert m.status() == .Playing && m.hand().leader() == 0
+    assert m.hand().pile_len() == 16
+}
+
+test "the first team to reach 100 wins" (seed: u64, mut t: std.Tape) {
+    let m = Match.resume(99, 0, 12, seed, 0)?
+    finish_hand(mut m, mut t)?
+    if m.score(0) >= 100 {
+        assert m.status() == MatchStatus.Won(0)
+        assert (try m.next_hand(1)).err() == .Some(MoveError.WrongPhase)
+    } else {
+        assert m.score(1) == 8
+        assert m.status() == .HandOver
+    }
+}
+
+test "both past 100 goes to the higher score, and a tie plays on" (seed: u64, mut t: std.Tape) {
+    let m = Match.resume(99, 99, 24, seed, 0)?
+    finish_hand(mut m, mut t)?
+    assert m.score(0) + m.score(1) == 206
+    if m.score(0) == m.score(1) {
+        assert m.status() == .HandOver
+    } else if m.score(0) > m.score(1) {
+        assert m.status() == MatchStatus.Won(0)
+    } else {
+        assert m.status() == MatchStatus.Won(1)
+    }
+}
+
+test "a whole match ends with a winner at 100 or more" (seed: u64, mut t: std.Tape) {
+    let m = Match.start(seed + 40, 0)?
+    for n in 0..60u64 {
+        finish_hand(mut m, mut t)?
+        if m.status() == MatchStatus.HandOver { m.next_hand(seed * 100 + n)? }
+    }
+    let .Won(team) = m.status() else {
+        assert false
+        return
+    }
+    assert m.score(team) >= TARGET && m.score(team) > m.score(1 - team)
+    assert m.hands_played() >= 13
+}
+
+test "a bad first leader is refused" {
+    assert (try Match.start(1, 4)).err() == .Some(MoveError.BadSeat)
+}
