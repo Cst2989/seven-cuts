@@ -66,7 +66,7 @@ test "the first player is welcomed and sees the lobby" {
     assert out.msgs.len() == 2
     assert out.msgs[0].conn == 7 && out.msgs[0].msg == rules.ServerMsg.Welcome { code: "ABC234", token: "T1" }
     assert out.msgs[1].msg == rules.ServerMsg.Lobby { code: "ABC234", players: [rules.Seat { name: "Ana", connected: true }] }
-    assert !r.started() && r.connected_count() == 1 && r.last_active_ms() == 5
+    assert r.connected_count() == 1 && r.last_active_ms() == 5
 }
 
 test "names are trimmed and must be 1 to 20 characters" {
@@ -89,7 +89,6 @@ test "the fourth join starts the game and everyone gets their own seat" {
         out = Outbox.new()
         r.join(i + 1, who[i], "", "T${i + 1}", 42, 10, mut out)
     }
-    assert r.started()
     let seen: Set<u8> = Set.new()
     let cards: Set<rules.Card> = Set.new()
     for conn in 1..5u64 {

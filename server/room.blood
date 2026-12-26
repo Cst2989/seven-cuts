@@ -46,8 +46,6 @@ pub fn Room.new(code: str, now_ms: u64) -> Room {
 
 pub fn Room.code(r: Room) -> str { r.code.clone() }
 
-pub fn Room.started(r: Room) -> bool { !r.game.is_empty() }
-
 pub fn Room.last_active_ms(r: Room) -> u64 { r.last_active_ms }
 
 pub fn Room.connected_count(r: Room) -> u64 {

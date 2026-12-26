@@ -1,0 +1,88 @@
+/// How one card is drawn: a face, or a back.
+namespace table
+
+pub fn rank_label(r: rules.Rank) -> str {
+    match r {
+        .Seven => "7"
+        .Eight => "8"
+        .Nine => "9"
+        .Ten => "10"
+        .Jack => "J"
+        .Queen => "Q"
+        .King => "K"
+        .Ace => "A"
+    }
+}
+
+pub fn suit_glyph(s: rules.Suit) -> str {
+    match s {
+        .Clubs => "♣"
+        .Diamonds => "♦"
+        .Hearts => "♥"
+        .Spades => "♠"
+    }
+}
+
+/// How a face is shown. `w` is the card width in points; everything else scales from it.
+@derive(Copy)
+pub struct CardLook {
+    pub w: f32 = 104.0
+    /// A gold ring: this card is winning the trick.
+    pub ring: bool = false
+    pub dim: bool = false
+    /// Clicking plays the card.
+    pub playable: bool = false
+}
+
+pub fn draw_card(mut v: ui.View<Msg>, ix: u64, card: rules.Card, k: CardLook) {
+    let red = card.suit is .Diamonds | .Hearts
+    let ink = if red { ui.Color.srgb(200, 32, 54, 1.0) } else { ui.Color.srgb(22, 26, 34, 1.0) }
+    let gold = ui.Color.srgb(244, 196, 78, 1.0)
+    let face = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(250, 247, 240, 1.0))
+        hover_bg: if k.playable { .Some(ui.Color.srgb(255, 255, 255, 1.0)) } else { .None }
+        border_w: if k.ring { 3.0 } else { 1.0 }
+        border: .Some(if k.ring { gold } else { ui.Color.srgb(196, 190, 176, 1.0) })
+        hover_border: if k.playable { .Some(gold) } else { .None }
+        radius: k.w * 0.1
+        pad: ui.Insets.xy(k.w * 0.085, k.w * 0.06)
+        shadow_blur: if k.playable { 18.0 } else { 10.0 }
+        shadow_dy: if k.playable { 9.0 } else { 4.0 }
+        shadow_alpha: 0.45
+        opacity: if k.dim { 0.45 } else { 1.0 }
+        animate: true
+    })
+    let corner = v.style(ui.Style { color: .Some(ink), font: ui.Font { size_pt: k.w * 0.19, face: 1 } })
+    let pip = v.style(ui.Style { color: .Some(ink), font: ui.Font { size_pt: k.w * 0.42 } })
+    v.col_ix(ix, ui.Box { style: face, w: .Fixed { pt: k.w }, h: .Fixed { pt: k.w * 1.42 }, gap: 0.0 }) { mut v =>
+        if k.playable { v.on_click(Msg.PlayCard(card)) }
+        // a fixed box: text measured at these sizes can come out a hair too narrow and clip
+        v.text_box("rank", rank_label(card.rank), .Fixed { pt: k.w * 0.5 }, .Hug, corner)
+        v.text_box("suit", suit_glyph(card.suit), .Fixed { pt: k.w * 0.26 }, .Hug, corner)
+        v.col("pip", ui.Box { align: .Center }) { mut v =>
+            v.text_box("big", suit_glyph(card.suit), .Fixed { pt: k.w * 0.58 }, .Hug, pip)
+        }
+    }
+}
+
+/// A face-down card.
+pub fn draw_back(mut v: ui.View<Msg>, ix: u64, w: f32) {
+    let back = v.style(ui.Style {
+        gradient: .Some(ui.Gradient {
+            from: ui.Color.srgb(150, 28, 44, 1.0)
+            to: ui.Color.srgb(92, 14, 28, 1.0)
+            vertical: true
+            rim_alpha: 0.5
+        })
+        border_w: 2.0
+        border: .Some(ui.Color.srgb(240, 232, 214, 1.0))
+        radius: w * 0.12
+        shadow_blur: 6.0
+        shadow_dy: 3.0
+        shadow_alpha: 0.4
+    })
+    let none = v.style(ui.Style {})
+    v.col_ix(ix, ui.Box { style: back, w: .Fixed { pt: w }, h: .Fixed { pt: w * 1.42 } }) { mut v =>
+        v.text("pattern", "", none)
+    }
+}

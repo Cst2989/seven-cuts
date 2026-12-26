@@ -1,0 +1,77 @@
+namespace table
+
+priv fn four(name: str) -> Vec<rules.Seat> {
+    [rules.Seat { name: "Ana", connected: true }, rules.Seat { name: name.clone(), connected: false }, rules.Seat { name: "Mara", connected: true }, rules.Seat { name: "Ion", connected: true }]
+}
+
+/// Draws the model once on an empty canvas and reports how many things were drawn.
+priv fn drawn(m: Model) -> u64 {
+    let v: ui.View<Msg> = ui.View.empty(1100.0, 720.0)
+    draw(m, mut v)
+    v.node_count()
+}
+
+priv fn game_model(you: u8, game: rules.Match, name: str) -> Model {
+    let m = Model {}
+    m.on_server(rules.encode_server(.Game { you, seats: four(name), view: rules.view_for(game, you) }))
+    m
+}
+
+test "start, lobby and gone screens draw" {
+    let m = Model {}
+    assert drawn(m) > 3
+    m.set_session("abc234", "", "")
+    assert drawn(m) > 3
+    m.on_server(rules.encode_server(.Lobby { code: "ABC234", players: [rules.Seat { name: "Ana", connected: true }] }))
+    let one = drawn(m)
+    m.on_server(rules.encode_server(.Lobby { code: "ABC234", players: four("Ștefan") }))
+    assert one > 5 && drawn(m) > 5
+    m.on_server(rules.encode_server(.Refused("no such table")))
+    assert m.screen == .Gone && drawn(m) > 3
+}
+
+test "the table draws at every stage of a match, for every seat" {
+    // drawing needs the native engine, which seeded tests do not use: one fixed seed
+    let seed: u64 = 41
+    let step: u64 = 0
+    let game = rules.Match.start(seed + 1, 2)?
+    let stages: Set<str> = Set.new()
+    for _ in 0..600u64 {
+        for you in 0..4u8 {
+            assert drawn(game_model(you, game, "ȘȚăâîȘȚăâîȘȚăâîȘȚăâî")) > 10
+        }
+        if game.status() is .Won(_) {
+            stages.insert("won")
+            break
+        }
+        if game.status() == rules.MatchStatus.HandOver {
+            stages.insert("over")
+            // jump near the end so the winning screen is reached quickly
+            game = rules.Match.resume(96, 96, 3, seed + 7, 1)?
+            if stages.len() > 3 { game.next_hand(seed + 9)? }
+            continue
+        }
+        let seat = game.hand().turn()
+        if game.hand().phase() == rules.Phase.LeaderChoice {
+            stages.insert("choice")
+            game.end_trick(seat)?
+        } else {
+            let options = game.hand().legal_cards(seat)
+            step += 1
+            game.play(seat, options[step % options.len()])?
+        }
+    }
+    assert stages.contains("over")
+}
+
+test "a view with missing pieces still draws" {
+    let game = rules.Match.start(3, 0)?
+    let view = rules.view_for(game, 0)
+    view.counts = []
+    view.scores = []
+    view.hand_points = []
+    view.turn = 200
+    let m = Model {}
+    m.on_server(rules.encode_server(.Game { you: 7, seats: [], view }))
+    assert drawn(m) > 5
+}

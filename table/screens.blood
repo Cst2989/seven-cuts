@@ -1,0 +1,275 @@
+/// The four screens: start, lobby, the table, and "this table is gone".
+namespace table
+
+/// Styles shared by every screen, made once per frame.
+@derive(Copy)
+priv struct Look {
+    felt: ui.StyleId
+    title: ui.StyleId
+    big: ui.StyleId
+    body: ui.StyleId
+    dim: ui.StyleId
+    left_big: ui.StyleId
+    left_body: ui.StyleId
+    left_dim: ui.StyleId
+    gold: ui.StyleId
+    warn: ui.StyleId
+    button: ui.StyleId
+    small_button: ui.StyleId
+    panel: ui.StyleId
+    seat: ui.StyleId
+    seat_on: ui.StyleId
+}
+
+priv fn look(mut v: ui.View<Msg>) -> Look {
+    let cream = ui.Color.srgb(236, 226, 196, 1.0)
+    let gold = ui.Color.srgb(244, 196, 78, 1.0)
+    let dark = ui.Color.srgb(24, 20, 12, 1.0)
+    let shade = ui.Color.srgb(0, 0, 0, 0.28)
+    Look {
+        felt: v.style(ui.Style {
+            gradient: .Some(ui.Gradient {
+                from: ui.Color.srgb(22, 112, 74, 1.0)
+                to: ui.Color.srgb(9, 62, 40, 1.0)
+                vertical: true
+                rim_alpha: 0.35
+            })
+            radius: 28.0
+            border_w: 6.0
+            border: .Some(ui.Color.srgb(74, 46, 24, 1.0))
+            pad: ui.Insets.all(22.0)
+            shadow_blur: 30.0
+            shadow_dy: 12.0
+            shadow_alpha: 0.6
+        })
+        title: v.style(ui.Style { color: .Some(gold), text_align: .Some(.Center), font: ui.Font { size_pt: 46.0, face: 1 } })
+        big: v.style(ui.Style { color: .Some(cream), text_align: .Some(.Center), font: ui.Font { size_pt: 22.0 } })
+        body: v.style(ui.Style { color: .Some(cream), text_align: .Some(.Center), font: ui.Font { size_pt: 15.0 } })
+        dim: v.style(ui.Style { color: .Some(ui.Color.srgb(170, 196, 178, 1.0)), text_align: .Some(.Center), font: ui.Font { size_pt: 13.0 } })
+        left_big: v.style(ui.Style { color: .Some(cream), font: ui.Font { size_pt: 22.0 } })
+        left_body: v.style(ui.Style { color: .Some(cream), font: ui.Font { size_pt: 15.0 } })
+        left_dim: v.style(ui.Style { color: .Some(ui.Color.srgb(170, 196, 178, 1.0)), font: ui.Font { size_pt: 13.0 } })
+        gold: v.style(ui.Style { color: .Some(gold), text_align: .Some(.Center), font: ui.Font { size_pt: 15.0 } })
+        warn: v.style(ui.Style { color: .Some(ui.Color.srgb(255, 190, 170, 1.0)), text_align: .Some(.Center), font: ui.Font { size_pt: 14.0 } })
+        button: v.style(ui.Style {
+            bg: .Some(gold)
+            hover_bg: .Some(ui.Color.srgb(255, 216, 110, 1.0))
+            color: .Some(dark)
+            radius: 12.0
+            pad: ui.Insets.xy(22.0, 11.0)
+            font: ui.Font { size_pt: 16.0 }
+            shadow_blur: 10.0
+            shadow_dy: 4.0
+            shadow_alpha: 0.4
+        })
+        small_button: v.style(ui.Style {
+            bg: .Some(shade)
+            hover_bg: .Some(ui.Color.srgb(0, 0, 0, 0.45))
+            color: .Some(cream)
+            border_w: 1.0
+            border: .Some(ui.Color.srgb(236, 226, 196, 0.5))
+            radius: 9.0
+            pad: ui.Insets.xy(12.0, 6.0)
+            font: ui.Font { size_pt: 12.0 }
+        })
+        panel: v.style(ui.Style { bg: .Some(shade), radius: 14.0, pad: ui.Insets.xy(16.0, 12.0) })
+        seat: v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.16)), radius: 14.0, pad: ui.Insets.xy(14.0, 10.0) })
+        seat_on: v.style(ui.Style {
+            bg: .Some(ui.Color.srgb(0, 0, 0, 0.3))
+            border_w: 2.0
+            border: .Some(gold)
+            radius: 14.0
+            pad: ui.Insets.xy(14.0, 10.0)
+        })
+    }
+}
+
+/// One line of text, as wide as its parent. Hugging the text can clip its last letter in the browser.
+priv fn line(mut v: ui.View<Msg>, key: str, text: str, style: ui.StyleId) {
+    v.text_box(key, text, .Fill, .Hug, style)
+}
+
+priv fn num(v: Vec<u64>, i: u64) -> u64 { v.get_cloned(i) ?? 0 }
+
+priv fn seat_name(m: Model, seat: u8) -> str {
+    let s = seat.to_u64()
+    if s < m.seats.len() { m.seats[s].name.clone() } else { "?" }
+}
+
+priv fn notice(m: Model, k: Look, mut v: ui.View<Msg>) {
+    if !m.notice.is_empty() { line(mut v, "notice", m.notice, k.warn) }
+}
+
+priv fn draw_start(m: Model, k: Look, mut v: ui.View<Msg>) {
+    line(mut v, "title", T_TITLE, k.title)
+    line(mut v, "tag", T_TAGLINE, k.dim)
+    v.col("form", ui.Box { style: k.panel, w: .Fixed { pt: 340.0 }, gap: 14.0, align: .Center }) { mut v =>
+        line(mut v, "label", T_NAME, k.dim)
+        v.field("name", T_NAME, m.name, ui.FieldSpec {}, { move text => Msg.NameChanged(text) })
+        if m.code.is_empty() {
+            v.button_styled("go", T_NEW_TABLE, k.button, Msg.Create)
+        } else {
+            line(mut v, "code", "Table ${std.text.ascii_upper_str(m.code)}", k.body)
+            v.button_styled("go", T_JOIN_TABLE, k.button, Msg.JoinTable)
+        }
+    }
+    notice(m, k, mut v)
+}
+
+priv fn draw_lobby(m: Model, k: Look, mut v: ui.View<Msg>) {
+    line(mut v, "title", "Table ${m.code}", k.title)
+    line(mut v, "share", T_SHARE, k.dim)
+    v.row("places", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
+        for i in 0..4u64 {
+            let taken = i < m.players.len()
+            v.col_ix(i, ui.Box { style: if taken { k.seat_on } else { k.seat }, w: .Fixed { pt: 170.0 }, h: .Fixed { pt: 64.0 }, align: .Center, justify: .Center }) { mut v =>
+                if taken {
+                    line(mut v, "who", m.players[i].name, k.big)
+                } else {
+                    line(mut v, "who", T_EMPTY_SEAT, k.dim)
+                }
+            }
+        }
+    }
+    let missing = if m.players.len() < 4 { 4 - m.players.len() } else { 0 }
+    line(mut v, "count", "Waiting for $missing more", k.body)
+    v.button_styled("copy", T_COPY_LINK, k.button, Msg.CopyLink)
+    notice(m, k, mut v)
+}
+
+priv fn draw_gone(m: Model, k: Look, mut v: ui.View<Msg>) {
+    line(mut v, "title", T_TITLE, k.title)
+    line(mut v, "gone", T_GONE, k.big)
+    notice(m, k, mut v)
+    v.button_styled("new", T_NEW_TABLE, k.button, Msg.NewTable)
+}
+
+/// Another player's place: name, face-down cards, and a way to free the seat if they left.
+priv fn draw_seat(mut v: ui.View<Msg>, key: str, m: Model, view: rules.PlayerView, seat: u8, k: Look) {
+    let s = seat.to_u64()
+    let here = if s < m.seats.len() { m.seats[s].connected } else { true }
+    let turn = view.turn == seat && view.status == rules.MatchStatus.Playing
+    let name = seat_name(m, seat)
+    let cards = num(view.counts, s)
+    let shown = if cards > 8 { 8 } else { cards }
+    v.col(key, ui.Box { style: if turn { k.seat_on } else { k.seat }, w: .Fixed { pt: 190.0 }, gap: 8.0, align: .Center }) { mut v =>
+        line(mut v, "name", if here { name } else { "$name ($T_AWAY)" }, if turn { k.gold } else { k.body })
+        v.row("backs", ui.Box { w: .Hug, gap: 5.0, min_h: 44.0 }) { mut v =>
+            for i in 0..shown { draw_back(mut v, i, 30.0) }
+        }
+        if !here { v.button_styled("free", T_RELEASE, k.small_button, Msg.Release(seat)) }
+    }
+}
+
+priv fn draw_scores(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Look) {
+    let us = rules.team_of(m.you).to_u64()
+    let them = 1 - us
+    v.col("scores", ui.Box { style: k.panel, w: .Fixed { pt: 190.0 }, gap: 4.0 }) { mut v =>
+        line(mut v, "us", "$T_US  ${num(view.scores, us)}", k.left_big)
+        line(mut v, "them", "$T_THEM  ${num(view.scores, them)}", k.left_big)
+        line(mut v, "hand", "$T_THIS_HAND  ${num(view.hand_points, us)} : ${num(view.hand_points, them)}", k.left_dim)
+        line(mut v, "pile", "$T_PILE  ${view.pile}", k.left_dim)
+    }
+}
+
+/// The cards in the middle: the trick being played, or the last one until a new card lands.
+priv fn draw_trick(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Look) {
+    let last = view.trick.is_empty() && !view.last_trick.is_empty()
+    let plays: Vec<rules.Played> = []
+    if last {
+        for p in view.last_trick { plays.push(rules.Played { seat: p.seat, card: p.card }) }
+    } else {
+        for p in view.trick { plays.push(rules.Played { seat: p.seat, card: p.card }) }
+    }
+    // the last card that cuts is the one winning
+    let best: u64 = 0
+    for i in 0..plays.len() {
+        if plays[i].card.rank == plays[0].card.rank || plays[i].card.rank == rules.Rank.Seven { best = i }
+    }
+    let w: f32 = if plays.len() > 8 { 56.0 } else { 78.0 }
+    v.col("centre", ui.Box { align: .Center, gap: 8.0, min_h: 176.0, justify: .Center }) { mut v =>
+        if !plays.is_empty() {
+            line(mut v, "cap", if last { T_LAST_TRICK } else { T_ON_TABLE }, k.dim)
+        }
+        v.row("cards", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+            for i in 0..plays.len() {
+                v.col_ix(i, ui.Box { w: .Fixed { pt: w }, align: .Center, gap: 4.0 }) { mut v =>
+                    draw_card(mut v, 0, plays[i].card, CardLook { w, ring: i == best, dim: last })
+                    line(mut v, "who", seat_name(m, plays[i].seat), k.dim)
+                }
+            }
+        }
+    }
+}
+
+/// What to do now, in words, with the one button that fits.
+priv fn draw_status(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Look) {
+    let us = rules.team_of(m.you).to_u64()
+    let them = 1 - us
+    v.col("status", ui.Box { gap: 10.0, align: .Center, justify: .Center, min_h: 84.0 }) { mut v =>
+        if view.status is .Won(team) {
+            line(mut v, "say", if team.to_u64() == us { T_YOU_WON } else { T_THEY_WON }, k.big)
+            line(mut v, "final", "${num(view.scores, us)} : ${num(view.scores, them)}", k.gold)
+            v.button_styled("again", T_PLAY_AGAIN, k.button, Msg.PlayAgain)
+        } else if view.status == rules.MatchStatus.HandOver {
+            line(mut v, "say", "$T_HAND_OVER  ·  $T_US ${num(view.hand_points, us)}, $T_THEM ${num(view.hand_points, them)}", k.big)
+            v.button_styled("next", T_NEXT_HAND, k.button, Msg.NextHand)
+        } else if view.turn == m.you && view.phase == rules.Phase.LeaderChoice {
+            line(mut v, "say", T_CHOICE, k.big)
+            v.button_styled("end", T_END_TRICK, k.button, Msg.EndTrick)
+        } else if view.turn == m.you {
+            line(mut v, "say", T_YOUR_TURN, k.big)
+        } else {
+            line(mut v, "say", "Waiting for ${seat_name(m, view.turn)}", k.body)
+        }
+    }
+}
+
+priv fn draw_game(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>) {
+    let mine = view.turn == m.you && view.status == rules.MatchStatus.Playing
+    v.row("top", ui.Box { justify: .SpaceBetween, align: .Start }) { mut v =>
+        draw_scores(mut v, m, view, k)
+        draw_seat(mut v, "partner", m, view, seat_at(m.you, 2), k)
+        v.col("table", ui.Box { style: k.panel, w: .Fixed { pt: 190.0 }, gap: 6.0 }) { mut v =>
+            line(mut v, "code", "Table ${m.code}", k.left_body)
+            line(mut v, "me", seat_name(m, m.you), k.left_dim)
+        }
+    }
+    v.row("mid", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
+        draw_seat(mut v, "left", m, view, seat_at(m.you, 1), k)
+        draw_trick(mut v, m, view, k)
+        draw_seat(mut v, "right", m, view, seat_at(m.you, 3), k)
+    }
+    draw_status(mut v, m, view, k)
+    v.row("hand", ui.Box { w: .Hug, gap: 14.0, min_h: 150.0 }) { mut v =>
+        for i in 0..view.hand.len() {
+            let card = view.hand[i]
+            let legal = mine && view.legal.contains(card)
+            draw_card(mut v, i, card, CardLook { w: 104.0, playable: legal, dim: mine && !legal })
+        }
+    }
+    notice(m, k, mut v)
+}
+
+/// Draws whichever screen the model is on.
+pub fn draw(m: Model, mut v: ui.View<Msg>) {
+    let k = look(mut v)
+    let in_game = m.screen == Screen.Game && m.view.len() == 1
+    v.col("felt", ui.Box { style: k.felt, h: .Fill, gap: 16.0, align: .Center, justify: if in_game { .SpaceBetween } else { .Center } }) { mut v =>
+        if in_game {
+            draw_game(m, m.view[0], k, mut v)
+        } else if m.screen == Screen.Lobby {
+            draw_lobby(m, k, mut v)
+        } else if m.screen == Screen.Gone {
+            draw_gone(m, k, mut v)
+        } else {
+            draw_start(m, k, mut v)
+        }
+    }
+}
+
+/// Every click and keystroke lands here.
+pub fn on(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    m.apply(move msg)
+    cmds
+}

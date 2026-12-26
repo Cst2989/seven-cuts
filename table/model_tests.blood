@@ -1,0 +1,157 @@
+namespace table
+
+priv fn server(mut m: Model, msg: rules.ServerMsg) { m.on_server(rules.encode_server(msg)) }
+
+priv fn seats4() -> Vec<rules.Seat> {
+    [rules.Seat { name: "Ana", connected: true }, rules.Seat { name: "Ion", connected: true }, rules.Seat { name: "Mara", connected: false }, rules.Seat { name: "Ștefan", connected: true }]
+}
+
+/// A model in a game as seat `you`, with the server's real view for a fresh deal.
+priv fn in_game(you: u8) -> Model {
+    let m = Model {}
+    let started: Result<rules.Match, rules.MoveError> = try rules.Match.start(5, you)
+    if started is .Ok(game) {
+        server(mut m, .Game { you, seats: seats4(), view: rules.view_for(game, you) })
+    }
+    m
+}
+
+priv fn sent(mut m: Model) -> Vec<str> { m.take_out() }
+
+test "welcome then lobby moves from start to lobby" {
+    let m = Model {}
+    assert m.screen == .Start
+    server(mut m, .Welcome { code: "ABC234", token: "TOK" })
+    server(mut m, .Lobby { code: "ABC234", players: [rules.Seat { name: "Ana", connected: true }] })
+    assert m.screen == .Lobby && m.code == "ABC234" && m.token == "TOK" && m.players.len() == 1
+}
+
+test "a game message shows the table" {
+    let m = in_game(2)
+    assert m.screen == .Game && m.you == 2 && m.seats.len() == 4
+    assert m.view.len() == 1 && m.view[0].hand.len() == 4
+}
+
+test "a refusal shows a notice and keeps the screen, a good message clears it" {
+    let m = in_game(1)
+    server(mut m, .Refused("not your turn"))
+    assert m.notice == "not your turn" && m.screen == .Game
+    server(mut m, .Lobby { code: "ABC234", players: [] })
+    assert m.notice == ""
+}
+
+test "a missing table and a replaced tab end on the gone screen" {
+    let m = Model {}
+    server(mut m, .Refused("no such table"))
+    assert m.screen == .Gone
+    let other = in_game(0)
+    server(mut other, .Replaced)
+    assert other.screen == .Gone && other.notice != ""
+}
+
+test "bad server text changes only the notice" {
+    let m = in_game(3)
+    m.on_server("{nope")
+    assert m.notice == "bad message from server" && m.screen == .Game && m.view.len() == 1
+}
+
+test "sending queues one message, taken once" {
+    let m = Model {}
+    m.send(.EndTrick)
+    assert sent(mut m) == ["s\"EndTrick\""]
+    assert sent(mut m).is_empty()
+}
+
+test "a reopened socket rejoins with the saved seat" {
+    let m = Model {}
+    m.on_socket(true)
+    assert sent(mut m).is_empty() && m.online
+    m.set_session("ABC234", "TOK", "Ana")
+    m.on_socket(true)
+    assert sent(mut m) == ["s${std.json.encode(rules.ClientMsg.Join { code: "ABC234", name: "Ana", token: "TOK" })}"]
+    m.on_socket(false)
+    assert !m.online && m.notice == "connection lost, retrying"
+}
+
+test "create needs a name and a connection" {
+    let m = Model {}
+    m.apply(.Create)
+    assert m.notice == "type your name first" && sent(mut m).is_empty()
+    m.apply(.NameChanged("  Ana "))
+    m.apply(.Create)
+    assert m.notice == "not connected yet" && sent(mut m).is_empty()
+    m.on_socket(true)
+    m.apply(.Create)
+    assert sent(mut m) == ["s{\"Create\":{\"name\":\"Ana\"}}"]
+}
+
+test "join uses the code from the link" {
+    let m = Model {}
+    m.set_session("abc234", "", "")
+    m.on_socket(true)
+    m.apply(.NameChanged("Ion"))
+    m.apply(.JoinTable)
+    assert sent(mut m) == ["s${std.json.encode(rules.ClientMsg.Join { code: "abc234", name: "Ion", token: "" })}"]
+}
+
+test "only a legal card is sent" {
+    let m = in_game(1)
+    m.on_socket(true)
+    let legal = m.view[0].legal[0]
+    m.apply(.PlayCard(legal))
+    assert sent(mut m) == ["s${std.json.encode(rules.ClientMsg.Play(legal))}"]
+    // seat 1 leads, so seat 2 has no legal card yet
+    let waiting = in_game(2)
+    waiting.on_socket(true)
+    let .Some(card) = waiting.view[0].hand.get_cloned(0) else {
+        assert false
+        return
+    }
+    if !waiting.view[0].legal.contains(card) {
+        waiting.apply(.PlayCard(card))
+        assert sent(mut waiting).is_empty()
+    }
+}
+
+test "table buttons send their messages" {
+    let m = in_game(0)
+    m.on_socket(true)
+    m.apply(.EndTrick)
+    m.apply(.NextHand)
+    m.apply(.PlayAgain)
+    m.apply(.Release(2))
+    assert sent(mut m) == ["s\"EndTrick\"", "s\"NextHand\"", "s\"PlayAgain\"", "s{\"Release\":{\"seat\":2}}"]
+    m.apply(.CopyLink)
+    m.apply(.NewTable)
+    assert sent(mut m) == ["c", "n"]
+}
+
+test "your partner sits across and play runs clockwise" {
+    for you in 0..4u8 {
+        assert seat_at(you, 0) == you
+        assert rules.team_of(seat_at(you, 2)) == rules.team_of(you)
+        assert seat_at(you, 1) == (you + 1) % 4
+        assert seat_at(you, 3) == (you + 3) % 4
+    }
+    assert seat_at(9, 250) < 4
+}
+
+test "lines from the page script are routed by their first letter" {
+    let m = Model {}
+    m.on_host("i{\"code\":\"ABC234\",\"token\":\"TOK\",\"name\":\"Ana\"}")
+    assert m.code == "ABC234" && m.token == "TOK" && m.name == "Ana"
+    m.on_host("o")
+    assert m.online && m.take_out().len() == 1
+    m.on_host("m${rules.encode_server(.Refused("table is full"))}")
+    assert m.notice == "table is full"
+    m.on_host("x")
+    assert !m.online
+    m.on_host("u")
+    assert m.notice == "server unreachable"
+    // nonsense must not trap
+    m.on_host("")
+    m.on_host("ș")
+    m.on_host("i{")
+    m.on_host("?")
+    assert m.notice == "server unreachable"
+}

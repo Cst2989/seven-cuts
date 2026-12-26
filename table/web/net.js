@@ -1,0 +1,92 @@
+// Owns the connection to the server. The Blood screen owns everything the player sees.
+// Lines to the screen start with a letter: m = server message, o = socket open, x = socket closed,
+// i = saved session, u = server unreachable. Lines from the screen: s = send to server,
+// c = copy the invite link, n = open a new table.
+const link = location.pathname.match(/^\/t\/([A-Za-z0-9]{4,8})\/?$/)
+let code = link ? link[1].toUpperCase() : ''
+const slot = c => 'septica:' + c
+// The seat token lives in two places. This tab's own copy (sessionStorage) survives a refresh and is
+// never shared, so four tabs on one computer are four players. A copy filed under the player's name
+// (localStorage) survives closing the browser: joining again with the same name takes the seat back.
+const tabToken = c => sessionStorage.getItem(slot(c)) || ''
+const nameToken = (c, name) => localStorage.getItem(`${slot(c)}:${name.trim()}`) || ''
+let lastName = ''
+let ws = null
+let tries = 0
+let replaced = false
+let surface = null
+
+function push(line) {
+  if (!surface || surface.ui.dead) return
+  surface.ui.netIn(line)
+  surface.poke()
+}
+
+function drain() {
+  if (!surface || surface.ui.dead) return
+  for (let i = 0; i < 64; i++) {
+    const line = surface.ui.netOut()
+    if (line === null) return
+    if (line[0] === 's') {
+      const body = line.slice(1)
+      let text = body
+      try {
+        const msg = JSON.parse(body)
+        const name = msg?.Create?.name ?? msg?.Join?.name
+        if (name) {
+          lastName = name
+          sessionStorage.setItem('septica:name', name)
+        }
+        if (msg?.Join && !msg.Join.token) {
+          msg.Join.token = nameToken(msg.Join.code.toUpperCase(), name)
+          text = JSON.stringify(msg)
+        }
+      } catch {}
+      if (ws?.readyState === WebSocket.OPEN) ws.send(text)
+    } else if (line === 'c') {
+      navigator.clipboard?.writeText(`${location.origin}/t/${code}`).catch(() => {})
+    } else if (line === 'n') {
+      location.href = '/'
+    }
+  }
+}
+
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`)
+  ws.onopen = () => {
+    tries = 0
+    push('i' + JSON.stringify({ code, token: code ? tabToken(code) : '', name: sessionStorage.getItem('septica:name') || '' }))
+    push('o')
+  }
+  ws.onmessage = ev => {
+    try {
+      const msg = JSON.parse(ev.data)
+      if (msg?.Welcome) {
+        code = msg.Welcome.code
+        sessionStorage.setItem(slot(code), msg.Welcome.token)
+        if (lastName) localStorage.setItem(`${slot(code)}:${lastName.trim()}`, msg.Welcome.token)
+        if (location.pathname !== `/t/${code}`) history.replaceState(null, '', `/t/${code}`)
+      }
+      if (msg?.Refused?.reason === 'no such table' && code) sessionStorage.removeItem(slot(code))
+      if (msg === 'Replaced') replaced = true
+    } catch {}
+    push('m' + ev.data)
+  }
+  ws.onclose = () => {
+    push('x')
+    // another tab took this seat: fighting it for the seat would bounce both forever
+    if (replaced) return
+    tries++
+    if (tries > 5) push('u')
+    setTimeout(connect, Math.min(8000, 1000 * 2 ** Math.min(tries - 1, 3)))
+  }
+}
+
+const wait = setInterval(() => {
+  if (!globalThis.bloodSurface) return
+  clearInterval(wait)
+  surface = globalThis.bloodSurface
+  // after every redraw, collect what the screen wants sent; not during it, so the frame is finished first
+  surface.onStep = () => queueMicrotask(drain)
+  connect()
+}, 30)

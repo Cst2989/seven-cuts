@@ -1,0 +1,180 @@
+/// What the browser tab knows, and how it changes. No drawing here.
+namespace table
+
+@derive(Copy, std.Eq, std.Show)
+pub enum Screen { Start, Lobby, Game, Gone }
+
+/// Everything a player can do on screen.
+@derive(std.Eq, std.Show)
+pub enum Msg {
+    NameChanged { text: str }
+    Create
+    JoinTable
+    PlayCard { card: rules.Card }
+    EndTrick
+    NextHand
+    PlayAgain
+    Release { seat: u8 }
+    CopyLink
+    NewTable
+}
+
+pub struct Model {
+    pub screen: Screen = .Start
+    /// What is typed in the name field.
+    pub name: str = ""
+    /// The table code, from the invite link or from the server's welcome.
+    pub code: str = ""
+    /// Proof of our seat, kept by the page between visits.
+    pub token: str = ""
+    pub players: Vec<rules.Seat> = []
+    pub seats: Vec<rules.Seat> = []
+    pub you: u8 = 0
+    /// Empty until the game starts, then exactly the latest view.
+    pub view: Vec<rules.PlayerView> = []
+    /// One line shown at the bottom: a refusal, or connection trouble.
+    pub notice: str = ""
+    pub online: bool = false
+    /// Lines for the page script: `s` + JSON goes to the server, `c` copies the invite link, `n` opens a new table.
+    priv out: Vec<str> = []
+}
+
+/// Which seat sits at screen place 0 (bottom, you), 1 (left), 2 (top, partner), 3 (right).
+pub fn seat_at(you: u8, place: u8) -> u8 { (you % 4 + place % 4) % 4 }
+
+/// What the page script remembered: the code in the link, our token, our name.
+pub fn Model.set_session(mut m: Model, code: str, token: str, name: str) {
+    m.code = code.clone()
+    m.token = token.clone()
+    if m.name.is_empty() { m.name = name.clone() }
+}
+
+pub fn Model.send(mut m: Model, msg: rules.ClientMsg) {
+    m.out.push("s${std.json.encode(msg)}")
+}
+
+pub fn Model.take_out(mut m: Model) -> Vec<str> { std.mem.take(mut m.out) }
+
+/// The socket opened or closed. On open, a saved seat is claimed again at once.
+pub fn Model.on_socket(mut m: Model, open: bool) {
+    m.online = open
+    if open {
+        if m.notice == "connection lost, retrying" { m.notice = "" }
+        if !m.code.is_empty() && !m.token.is_empty() {
+            m.send(.Join { code: m.code.clone(), name: m.name.clone(), token: m.token.clone() })
+        }
+    } else {
+        m.notice = "connection lost, retrying"
+    }
+}
+
+/// One message from the server.
+pub fn Model.on_server(mut m: Model, text: str) {
+    let decoded: Result<rules.ServerMsg, rules.BadMessage> = try rules.decode_server(text)
+    let .Ok(msg) = decoded else {
+        m.notice = "bad message from server"
+        return
+    }
+    match msg {
+        .Welcome { code, token } => {
+            m.code = code
+            m.token = token
+            m.notice = ""
+        }
+        .Lobby { code, players } => {
+            m.code = code
+            m.players = players
+            m.screen = .Lobby
+            m.notice = ""
+        }
+        .Game { you, seats, view } => {
+            m.you = you % 4
+            m.seats = seats
+            m.view = [view]
+            m.screen = .Game
+            m.notice = ""
+        }
+        .Refused(reason) => {
+            if reason == "no such table" {
+                m.screen = .Gone
+                m.token = ""
+            }
+            m.notice = reason
+        }
+        .Replaced => {
+            m.screen = .Gone
+            m.notice = "this table is open in another tab"
+        }
+    }
+}
+
+priv fn Model.ready(mut m: Model) -> bool {
+    if !m.online {
+        m.notice = "not connected yet"
+        return false
+    }
+    true
+}
+
+priv fn Model.clean_name(mut m: Model) -> Option<str> {
+    let name = m.name.trim()
+    if name.is_empty() {
+        m.notice = "type your name first"
+        return .None
+    }
+    .Some(name)
+}
+
+/// A player did something on screen.
+pub fn Model.apply(mut m: Model, move msg: Msg) {
+    match msg {
+        .NameChanged(text) => m.name = text
+        .Create => {
+            let .Some(name) = m.clean_name() else { return }
+            if m.ready() { m.send(.Create(name)) }
+        }
+        .JoinTable => {
+            let .Some(name) = m.clean_name() else { return }
+            if m.ready() { m.send(.Join { code: m.code.clone(), name, token: "" }) }
+        }
+        .PlayCard(card) => {
+            // the server decides, but a card that cannot be played is not worth a round trip
+            let legal = if m.view.len() == 1 { m.view[0].legal.contains(card) } else { false }
+            if legal && m.ready() { m.send(.Play(card)) }
+        }
+        .EndTrick => if m.ready() { m.send(.EndTrick) }
+        .NextHand => if m.ready() { m.send(.NextHand) }
+        .PlayAgain => if m.ready() { m.send(.PlayAgain) }
+        .Release(seat) => if m.ready() { m.send(.Release(seat)) }
+        .CopyLink => m.out.push("c")
+        .NewTable => m.out.push("n")
+    }
+}
+
+/// What the page script remembers between visits.
+@derive(std.Json)
+priv struct Session {
+    code: str
+    token: str
+    name: str
+}
+
+/// One line from the page script. The first letter says what it is:
+/// `m` a server message, `o` socket open, `x` socket closed, `i` the saved session, `u` server unreachable.
+pub fn Model.on_host(mut m: Model, text: str) {
+    if text.starts_with("m") {
+        let rest: view str = text[1..]
+        m.on_server(rest)
+    } else if text.starts_with("i") {
+        let rest: view str = text[1..]
+        let saved: Result<Session, std.json.Bad> = try std.json.decode<Session>(rest)
+        if saved is .Ok(s) { m.set_session(s.code, s.token, s.name) }
+    } else if text == "o" {
+        m.on_socket(true)
+    } else if text == "x" {
+        m.on_socket(false)
+    } else if text == "u" {
+        m.online = false
+        m.notice = "server unreachable"
+    }
+}

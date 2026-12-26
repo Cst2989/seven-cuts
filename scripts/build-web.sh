@@ -10,4 +10,6 @@ cd "$root"
 "$blood" build "$pkg" --cdylib --target wasm32-unknown-unknown -o "$out/surface.wasm"
 cp web/host/* "$out/"
 cp "$dir"/web/* "$out/"
+# a page that brings its own socket script needs the host opened up for it
+if [ -f "$out/net.js" ]; then python3 scripts/patch-ui-host.py "$out"; fi
 echo "staged $pkg in $out"
