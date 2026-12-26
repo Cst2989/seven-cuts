@@ -165,10 +165,23 @@ priv fn Hand.finish_trick(mut h: Hand) {
         h.points[team] += points(p.card)
     }
     h.won[team] += h.trick.len()
-    h.last = h.trick.clone()
-    h.trick.clear()
+    h.last = std.mem.take(mut h.trick)
     h.last_winner = .Some(winner)
     h.leader = winner
     h.turn = winner
-    h.phase = .Play
+    h.draw_from(winner)
+    h.phase = if h.hands[0].is_empty() { Phase.Done } else { Phase.Play }
+}
+
+/// One card at a time, starting with `first` and going clockwise, until everyone holds four or the pile is empty.
+priv fn Hand.draw_from(mut h: Hand, first: u8) {
+    for _ in 0..4u64 {
+        for k in 0..4u64 {
+            let seat = (first.to_u64() + k) % 4
+            if h.hands[seat].len() < 4 && h.drawn < h.pile.len() {
+                h.hands[seat].push(h.pile[h.drawn])
+                h.drawn += 1
+            }
+        }
+    }
 }

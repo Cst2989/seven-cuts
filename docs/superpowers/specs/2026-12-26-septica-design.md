@@ -15,6 +15,28 @@ the designer's calls **(my call)**:
 Lines marked **(decided)** came from the owner. Lines marked **(my call)** were
 filled in by the designer and are open to correction.
 
+## Additions from the owner, 2026-12-26 (during the build)
+
+- **Very nice graphics, like a professional poker game.** **(decided)**
+- **Players can video call in while they play.** **(decided)**
+- **Desktop browsers first.** Mobile comes later, so the phone check no
+  longer gates the first version. **(decided)**
+
+How these are met **(my calls, to be confirmed before plans 2 and 3)**:
+
+- Video uses the browser's own WebRTC, in JavaScript. Blood in the browser
+  has no imports and cannot reach a camera. The four browsers connect to
+  each other directly, and the Blood server only passes the setup messages
+  between them. Each player's video sits at their seat as an HTML video
+  element laid over the Blood-drawn table. Camera access needs HTTPS,
+  which the tunnel already provides.
+- The look (felt table, real card faces, shadows, dealing and trick
+  animation) is drawn by Blood's UI library. The card-drawing proof is
+  raised to test that look, because it is the hardest thing asked of a
+  pre-alpha library. If it cannot reach that standard, the owner decides
+  between a simpler look in Blood and a plain web page for the table.
+- This replaces "chat" in the non-goals: text chat stays out, video is in.
+
 ## Intent
 
 Build something fun with the Blood language: an online table where four

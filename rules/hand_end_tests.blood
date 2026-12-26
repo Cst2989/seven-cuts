@@ -1,0 +1,69 @@
+namespace rules
+
+test "players draw back to four, winner first" {
+    let h = table_a()?
+    h.play(0, c("9C")?)?
+    h.play(1, c("9D")?)?
+    h.play(2, c("8H")?)?
+    h.play(3, c("KS")?)?
+    h.end_trick(0)?
+    assert h.pile_len() == 12
+    for seat in 0..4u8 { assert h.cards_of(seat).len() == 4 }
+    // seat 1 won, so seat 1 took the first card of the pile
+    let first = stacked_deck("9C 9D 8H KS 9H 8C 8D 8S JC JD JH JS QC QD QH QS")?[16]
+    assert h.cards_of(1).contains(first)
+}
+
+/// Plays random legal moves to the end of the hand. Returns how many moves it took.
+priv fn play_out(mut h: Hand, mut t: std.Tape) -> u64 fails { MoveError } {
+    loop (moves: u64 = 0) {
+        if h.phase() == Phase.Done || moves > 400 { break moves }
+        let seat = h.turn()
+        let options = h.legal_cards(seat)
+        if h.phase() == Phase.LeaderChoice && t.pick(2) == 0 {
+            h.end_trick(seat)?
+        } else {
+            h.play(seat, options[t.pick(options.len())])?
+        }
+        continue(moves + 1)
+    }
+}
+
+test "every random hand ends with all cards and all 8 points taken" (seed: u64, mut t: std.Tape) {
+    for _ in 0..60u64 {
+        let h = Hand.deal(shuffled_deck(seed * 1000 + t.pick(1_000_000)), t.pick(4).to_u8())?
+        let moves = play_out(mut h, mut t)?
+        assert h.phase() == .Done
+        assert moves <= 400
+        assert h.pile_len() == 0
+        assert h.won_count(0) + h.won_count(1) == 32
+        assert h.team_points(0) + h.team_points(1) == 8
+        for seat in 0..4u8 { assert h.cards_of(seat).is_empty() }
+    }
+}
+
+test "cards are never lost or copied mid hand" (seed: u64, mut t: std.Tape) {
+    for _ in 0..30u64 {
+        let h = Hand.deal(shuffled_deck(seed * 1000 + t.pick(1_000_000)), 0)?
+        let steps = t.pick(40)
+        for _ in 0..steps {
+            if h.phase() == Phase.Done { break }
+            let seat = h.turn()
+            if h.phase() == Phase.LeaderChoice { h.end_trick(seat)? } else { h.play(seat, h.legal_cards(seat)[0])? }
+        }
+        let held = h.cards_of(0).len() + h.cards_of(1).len() + h.cards_of(2).len() + h.cards_of(3).len()
+        assert held + h.pile_len() + h.trick().len() + h.won_count(0) + h.won_count(1) == 32
+        // between tricks everyone holds the same number of cards
+        if h.trick().is_empty() {
+            for seat in 1..4u8 { assert h.cards_of(seat).len() == h.cards_of(0).len() }
+        }
+    }
+}
+
+test "a finished hand refuses more moves" (seed: u64, mut t: std.Tape) {
+    let h = Hand.deal(shuffled_deck(seed + 1), 0)?
+    let moves = play_out(mut h, mut t)?
+    assert moves > 0
+    assert (try h.play(0, Card { rank: .Seven, suit: .Clubs })).err() == .Some(MoveError.WrongPhase)
+    assert (try h.end_trick(0)).err() == .Some(MoveError.WrongPhase)
+}
