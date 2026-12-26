@@ -28,10 +28,14 @@ pub struct Hand {
     priv won: [u64; 2]
 }
 
-/// Deals 32 cards. `deck[i]` for `i < 16` goes to seat `(leader + i) % 4`; the rest is the pile.
+/// Deals 32 different cards. `deck[i]` for `i < 16` goes to seat `(leader + i) % 4`; the rest is the pile.
 pub fn Hand.deal(move deck: Vec<Card>, leader: u8) -> Hand fails { MoveError } {
     if leader > 3 { fail MoveError.BadSeat }
     if deck.len() != 32 { fail MoveError.BadDeal }
+    let seen: Set<Card> = Set.new()
+    for card in deck {
+        if !seen.insert(card) { fail MoveError.BadDeal }
+    }
     let hands: Vec<Vec<Card>> = [[], [], [], []]
     for i in 0..16u64 {
         hands[(leader.to_u64() + i) % 4].push(deck[i])

@@ -20,10 +20,12 @@ pub fn Match.start(seed: u64, first_leader: u8) -> Match fails { MoveError } {
     Match.resume(0, 0, 0, seed, first_leader)?
 }
 
-/// Starts from given scores and a count of hands already played.
+/// Starts from given scores and a count of hands already played. Both scores must be below the target.
 pub fn Match.resume(score0: u64, score1: u64, hands_played: u64, seed: u64, first_leader: u8) -> Match fails { MoveError } {
     if first_leader > 3 { fail MoveError.BadSeat }
-    let leader = ((first_leader.to_u64() + hands_played) % 4).to_u8()
+    // a score at or past the target is a finished match, not one to resume
+    if score0 >= TARGET || score1 >= TARGET { fail MoveError.BadDeal }
+    let leader = ((first_leader.to_u64() + hands_played % 4) % 4).to_u8()
     Match {
         hand: Hand.deal(shuffled_deck(seed), leader)?
         scores: [score0, score1]
@@ -60,7 +62,7 @@ pub fn Match.end_trick(mut m: Match, seat: u8) fails { MoveError } {
 /// Deals the next hand. The lead passes one seat clockwise each hand.
 pub fn Match.next_hand(mut m: Match, seed: u64) fails { MoveError } {
     if m.status != MatchStatus.HandOver { fail MoveError.WrongPhase }
-    let leader = ((m.first_leader.to_u64() + m.hands_played) % 4).to_u8()
+    let leader = ((m.first_leader.to_u64() + m.hands_played % 4) % 4).to_u8()
     m.hand = Hand.deal(shuffled_deck(seed), leader)?
     m.status = .Playing
 }

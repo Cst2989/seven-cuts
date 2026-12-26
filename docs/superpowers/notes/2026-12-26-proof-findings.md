@@ -12,13 +12,13 @@ How it is built:
 - `handle` returns `http.Outcome.Upgrade { head }` with a 101 head and the value from `http.websocket_accept_key`.
 - `on_upgrade` receives `http.DetachedConn`. `DetachedConn.into_fd` gives the socket and any early bytes. After that the HTTP server forgets the socket: there is no message callback, we own reading and writing.
 - A `Hub` struct inside a `std.sync.Mutex`, held by a `Table.Live` layer, owns every connection. `std.os.Fd` is linear, so the hub stores the raw `i32` and re-wraps it per call.
-- An `http.Ticker` layer pumps all sockets every 5 ms: read, decode frames, run the rule with the whole hub mutable, flush, drop dead sockets. Echo round trip measured 3.5 to 5 ms. Idle cost 0.3% CPU.
+- An `http.Ticker` layer pumps all sockets every 5 ms: read, decode frames, run the rule with the whole hub mutable, flush, drop dead sockets. Echo round trip printed by `check.mjs` was 3.5 to 5 ms. Idle cost of 0.3% CPU is the helper's report, not scripted. The proof also closes any socket quiet for 30 s; the real server must not copy that rule, because a player may think for longer.
 - Frames: `http.ws_decode_frame`, `http.ws_encode_frame_into`. The proof handles split frames, fragments, ping, close, oversize and unmasked frames.
 
 Answers for the real server:
 
 - **One state object writing to any connection:** yes, tried (`@all` message reaches both sockets).
-- **Static files on the same port:** yes, tried. `http.serve_file` gives `application/wasm` for `.wasm` and refuses `..` paths. Its root is relative to the working directory, and it buffers the whole file (16 MiB cap).
+- **Static files on the same port:** yes, tried by hand with curl (the `.wasm` content type was re-checked in this repository; the other cases are the helper's report and no committed script covers them). `http.serve_file` gives `application/wasm` for `.wasm` and refuses `..` paths. Its root is relative to the working directory, and it buffers the whole file (16 MiB cap).
 - **Timer tick:** yes, tried. Idle expiry code runs each tick but was never watched firing.
 
 Things to carry into plan 2:

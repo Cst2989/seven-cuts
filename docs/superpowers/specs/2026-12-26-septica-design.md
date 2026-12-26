@@ -18,7 +18,7 @@ filled in by the designer and are open to correction.
 ## Additions from the owner, 2026-12-26 (during the build)
 
 - **Very nice graphics, like a professional poker game.** **(decided)**
-- **Players can video call in while they play.** **(decided)**
+- **Players can video call in while they play.** **(decided)** Deferred by the owner later the same day: "skip video for now, and test the game without it". Video is out of the first playable version and comes back afterwards.
 - **Desktop browsers first.** Mobile comes later, so the phone check no
   longer gates the first version. **(decided)**
 

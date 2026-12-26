@@ -20,6 +20,8 @@ pub struct PlayerView {
     pub turn: u8
     pub winning: Option<u8>
     pub pile: u64
+    /// Cards each team has taken in the hand in play.
+    pub taken: Vec<u64>
     /// Points each team has taken in the hand in play.
     pub hand_points: Vec<u64>
     /// Points each team has from finished hands.
@@ -51,6 +53,7 @@ pub fn view_for(m: Match, seat: u8) -> PlayerView {
         turn: h.turn()
         winning: h.winning_seat()
         pile: h.pile_len()
+        taken: [h.won_count(0), h.won_count(1)]
         hand_points: [h.team_points(0), h.team_points(1)]
         scores: [m.score(0), m.score(1)]
         status: m.status()
