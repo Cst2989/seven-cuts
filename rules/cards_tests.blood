@@ -1,0 +1,50 @@
+namespace rules
+
+test "the deck has 32 different cards worth 8 points" {
+    let deck = full_deck()
+    assert deck.len() == 32
+    let seen: Set<Card> = Set.new()
+    let total = 0
+    for c in deck {
+        seen.insert(c)
+        total += points(c)
+    }
+    assert seen.len() == 32
+    assert total == 8
+}
+
+test "card text round trips" {
+    for c in full_deck() {
+        assert parse_card(card_text(c))? == c
+    }
+    assert parse_card("10H")? == Card { rank: .Ten, suit: .Hearts }
+    assert parse_cards("7S AC")?.len() == 2
+}
+
+test "bad card text is refused" {
+    assert (try parse_card("11H")).is_err()
+    assert (try parse_card("7X")).is_err()
+    assert (try parse_card("")).is_err()
+    assert (try stacked_deck("7S 7S")).is_err()
+}
+
+test "a stacked deck starts with the named cards and keeps all 32" {
+    let deck = stacked_deck("9C 9D 8H KS")?
+    assert deck.len() == 32
+    assert deck[0] == parse_card("9C")? && deck[3] == parse_card("KS")?
+}
+
+test "shuffling is repeatable and keeps all 32 cards" {
+    let a = shuffled_deck(7)
+    assert a == shuffled_deck(7)
+    assert a != shuffled_deck(8)
+    assert a != full_deck()
+    let seen: Set<Card> = Set.new()
+    for c in a { seen.insert(c) }
+    assert seen.len() == 32
+    assert shuffled_deck(0).len() == 32
+}
+
+test "partners sit across" {
+    assert team_of(0) == team_of(2) && team_of(1) == team_of(3) && team_of(0) != team_of(1)
+}

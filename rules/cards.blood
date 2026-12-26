@@ -1,0 +1,114 @@
+/// Cards, the 32-card deck, card text and shuffling.
+namespace rules
+
+@derive(Copy, std.Eq, std.Hash, std.Show, std.Json)
+pub enum Rank { Seven, Eight, Nine, Ten, Jack, Queen, King, Ace }
+
+@derive(Copy, std.Eq, std.Hash, std.Show, std.Json)
+pub enum Suit { Clubs, Diamonds, Hearts, Spades }
+
+@derive(Copy, std.Eq, std.Hash, std.Show, std.Json)
+pub struct Card {
+    pub rank: Rank
+    pub suit: Suit
+}
+
+/// Card text that names no card, or names one twice where each must be different.
+pub struct BadCard { pub text: str }
+
+const RANKS: [Rank; 8] = [Rank.Seven, Rank.Eight, Rank.Nine, Rank.Ten, Rank.Jack, Rank.Queen, Rank.King, Rank.Ace]
+const SUITS: [Suit; 4] = [Suit.Clubs, Suit.Diamonds, Suit.Hearts, Suit.Spades]
+
+/// All 32 cards: suits in enum order, ranks in enum order inside each suit.
+pub fn full_deck() -> Vec<Card> {
+    let deck: Vec<Card> = Vec.with_capacity(32)
+    for suit in SUITS {
+        for rank in RANKS {
+            deck.push(Card { rank, suit })
+        }
+    }
+    deck
+}
+
+/// 1 for a ten or an ace, otherwise 0.
+pub fn points(c: Card) -> u64 {
+    if c.rank is .Ten | .Ace { 1 } else { 0 }
+}
+
+/// Seats 0 and 2 are team 0, seats 1 and 3 are team 1.
+pub fn team_of(seat: u8) -> u8 { seat % 2 }
+
+priv fn rank_text(r: Rank) -> str {
+    match r {
+        .Seven => "7"
+        .Eight => "8"
+        .Nine => "9"
+        .Ten => "10"
+        .Jack => "J"
+        .Queen => "Q"
+        .King => "K"
+        .Ace => "A"
+    }
+}
+
+priv fn suit_text(s: Suit) -> str {
+    match s {
+        .Clubs => "C"
+        .Diamonds => "D"
+        .Hearts => "H"
+        .Spades => "S"
+    }
+}
+
+/// Rank then suit letter, such as `10H`. The inverse of `parse_card`.
+pub fn card_text(c: Card) -> str {
+    "${rank_text(c.rank)}${suit_text(c.suit)}"
+}
+
+/// Reads rank `7 8 9 10 J Q K A` followed by suit letter `C D H S`.
+pub fn parse_card(text: str) -> Card fails { BadCard } {
+    for c in full_deck() {
+        if card_text(c) == text { return c }
+    }
+    fail BadCard { text: text.clone() }
+}
+
+/// Reads cards separated by spaces.
+pub fn parse_cards(text: str) -> Vec<Card> fails { BadCard } {
+    let cards: Vec<Card> = []
+    for part in text.split(" ") {
+        if !part.is_empty() { cards.push(parse_card(part)?) }
+    }
+    cards
+}
+
+/// The cards in `top` first, in order, then the rest of the deck in its usual order.
+pub fn stacked_deck(top: str) -> Vec<Card> fails { BadCard } {
+    let deck = parse_cards(top)?
+    let seen: Set<Card> = Set.new()
+    for c in deck {
+        if !seen.insert(c) { fail BadCard { text: card_text(c) } }
+    }
+    for c in full_deck() {
+        if !seen.contains(c) { deck.push(c) }
+    }
+    deck
+}
+
+/// A shuffled deck. The same seed always gives the same order.
+pub fn shuffled_deck(seed: u64) -> Vec<Card> {
+    let deck = full_deck()
+    let x: u64 = if seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { seed }
+    let i: u64 = 31
+    while i > 0 {
+        x ^= x << 13
+        x ^= x >> 7
+        x ^= x << 17
+        let j = x % (i + 1)
+        let held = deck[i]
+        deck[i] = deck[j]
+        deck[j] = held
+        i -= 1
+    }
+    deck
+}

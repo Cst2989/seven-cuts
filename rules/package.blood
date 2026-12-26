@@ -1,0 +1,6 @@
+/// Pure Septica rules: cards, hands, the match to 100 and the messages both sides exchange.
+Package {
+    name: "rules"
+    caps: []
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}
