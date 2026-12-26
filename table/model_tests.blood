@@ -155,3 +155,22 @@ test "lines from the page script are routed by their first letter" {
     m.on_host("?")
     assert m.notice == "server unreachable"
 }
+
+test "a seat that was given away sends the player back to the start" {
+    let m = in_game(1)
+    m.set_session("ABC234", "TOK", "Ion")
+    server(mut m, .Refused("table is full"))
+    assert m.screen == .Start && m.token == "" && m.view.is_empty()
+    let other = in_game(1)
+    server(mut other, .Refused("join first"))
+    assert other.screen == .Start
+}
+
+test "losing a double press shows nothing, and a returning socket clears unreachable" {
+    let m = in_game(1)
+    server(mut m, .Refused("not now"))
+    assert m.notice == ""
+    m.on_host("u")
+    m.on_host("o")
+    assert m.online && m.notice == ""
+}

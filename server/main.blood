@@ -68,7 +68,7 @@ pub layer GameTicker: http.Ticker needs { Table } {
     }
 }
 
-/// Eight bytes from the operating system, so nobody can guess a deal, a code or a token.
+/// Eight bytes from the operating system to start from. Fresh bytes are mixed in on every turn that has messages.
 fn entropy() -> u64 needs { std.sys.Random } fails { std.os.Errno } {
     let seed: u64 = 0
     for b in std.sys.Random.bytes(8)? { seed = (seed << 8) | b.to_u64() }

@@ -201,7 +201,20 @@ fn deliver(mut h: Hub, out: Outbox) {
 }
 
 /// One turn: read, decode, let the rooms act, send, and drop dead connections.
-fn pump_hub(mut h: Hub, now_ms: u64) needs { std.sys.Net } {
+/// Sixteen fresh bytes from the operating system as two numbers; the clock if that fails.
+fn fresh_bits(now_ms: u64) -> (u64, u64) needs { std.sys.Random } {
+    let got: Result<Vec<u8>, std.os.Errno> = try std.sys.Random.bytes(16)
+    let a: u64 = now_ms
+    let b: u64 = now_ms
+    if got is .Ok(bytes) {
+        for i in 0..bytes.len() {
+            if i < 8 { a = (a << 8) | bytes[i].to_u64() } else { b = (b << 8) | bytes[i].to_u64() }
+        }
+    }
+    (a, b)
+}
+
+fn pump_hub(mut h: Hub, now_ms: u64) needs { std.sys.Net, std.sys.Random } {
     let inbox: Vec<Inbound> = []
     for c in mut h.conns {
         read_ready(mut c, now_ms)
@@ -220,6 +233,10 @@ fn pump_hub(mut h: Hub, now_ms: u64) needs { std.sys.Net } {
         if c.closing && quiet_ms > CLOSE_GRACE_MS { c.dead = true }
     }
     let out = Outbox.new()
+    if !inbox.is_empty() {
+        let bits = fresh_bits(now_ms)
+        h.rooms.stir(bits.0, bits.1)
+    }
     for m in inbox { h.rooms.on_text(m.from, m.text, now_ms, mut out) }
     deliver(mut h, out)
     for c in mut h.conns { flush(mut c) }
@@ -253,7 +270,7 @@ pub service Table {
     fn health() -> str
 }
 
-pub layer Table.Live: Table needs { std.sys.Net } {
+pub layer Table.Live: Table needs { std.sys.Net, std.sys.Random } {
     let hub: std.sync.Mutex<Hub> = std.sync.Mutex.new(Hub { conns: [], next_id: 1, rooms: Rooms.new(1), web: "out/web", last_expire_ms: 0 })
 
     fn configure(seed: u64, web: str) {

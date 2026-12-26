@@ -9,11 +9,23 @@ priv const ALPHABET: str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 pub struct Rooms {
     /// A handful of tables among friends: a list is enough.
     priv rooms: Vec<Room>
-    /// Random state for codes, tokens and deals. Advances on every use.
+    /// Random state for deals and seat order. Advances on every use.
     priv state: u64
+    /// Random state for codes and seat tokens. Kept apart from `state`: a player sees their own
+    /// token, and it must tell them nothing about the cards.
+    priv secrets: u64
 }
 
-pub fn Rooms.new(seed: u64) -> Rooms { Rooms { rooms: [], state: next_random(seed) } }
+pub fn Rooms.new(seed: u64) -> Rooms {
+    Rooms { rooms: [], state: next_random(seed), secrets: next_random(next_random(seed) ^ 0xA5A5_5A5A_C3C3_3C3C) }
+}
+
+/// Mixes fresh bits from the operating system into both streams, so neither can be
+/// followed forward or backward from anything a player has seen.
+pub fn Rooms.stir(mut rs: Rooms, deal_bits: u64, token_bits: u64) {
+    rs.state = next_random(rs.state ^ deal_bits)
+    rs.secrets = next_random(rs.secrets ^ token_bits)
+}
 
 pub fn Rooms.len(rs: Rooms) -> u64 { rs.rooms.len() }
 
@@ -65,12 +77,12 @@ pub fn Rooms.on_text(mut rs: Rooms, conn: u64, text: str, now_ms: u64, mut out: 
                 refuse(mut out, conn, "already joined")
                 return
             }
-            let code = random_code(mut rs.state, 6)
+            let code = random_code(mut rs.secrets, 6)
             for _ in 0..20u64 {
                 if rs.by_code(code).is_none() { break }
-                code = random_code(mut rs.state, 6)
+                code = random_code(mut rs.secrets, 6)
             }
-            let token = random_code(mut rs.state, 24)
+            let token = random_code(mut rs.secrets, 24)
             let room = Room.new(code, now_ms)
             room.join(conn, name, "", token, seed, now_ms, mut out)
             // a refused name leaves nobody at the table: do not keep it
@@ -85,7 +97,7 @@ pub fn Rooms.on_text(mut rs: Rooms, conn: u64, text: str, now_ms: u64, mut out: 
                 refuse(mut out, conn, "no such table")
                 return
             }
-            let fresh = random_code(mut rs.state, 24)
+            let fresh = random_code(mut rs.secrets, 24)
             rs.rooms[ix].join(conn, name, token, fresh, seed, now_ms, mut out)
         }
         _ => {

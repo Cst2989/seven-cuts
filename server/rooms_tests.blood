@@ -131,3 +131,36 @@ test "codes use the alphabet and differ" {
     }
     assert seen.len() > 990
 }
+
+/// Fills a table and returns the first player's hand and every token handed out.
+priv fn deal_and_tokens(deal_bits: u64, token_bits: u64) -> (Vec<rules.Card>, Vec<str>) {
+    let rs = Rooms.new(7)
+    rs.stir(deal_bits, token_bits)
+    let tokens: Vec<str> = []
+    let hand: Vec<rules.Card> = []
+    let first = send(mut rs, 1, .Create("Ana"), 10)
+    let code = welcome_code(first)
+    for o in first.msgs {
+        if o.msg is .Welcome { token, .. } { tokens.push(token.clone()) }
+    }
+    for i in 2..5u64 {
+        for o in send(mut rs, i, .Join { code: code.clone(), name: "P$i", token: "" }, 11).msgs {
+            if o.msg is .Welcome { token, .. } { tokens.push(token.clone()) }
+            if o.conn == 1 {
+                if o.msg is .Game { view, .. } { hand = view.hand.clone() }
+            }
+        }
+    }
+    (hand, tokens)
+}
+
+test "tokens and deals come from separate streams" {
+    // same deal bits, different token bits: same cards, different tokens.
+    // A token must say nothing about the deal.
+    let a = deal_and_tokens(5, 1)
+    let b = deal_and_tokens(5, 2)
+    assert a.0.len() == 4 && a.0 == b.0
+    assert a.1 != b.1
+    let c = deal_and_tokens(6, 1)
+    assert c.0 != a.0
+}

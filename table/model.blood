@@ -59,7 +59,7 @@ pub fn Model.take_out(mut m: Model) -> Vec<str> { std.mem.take(mut m.out) }
 pub fn Model.on_socket(mut m: Model, open: bool) {
     m.online = open
     if open {
-        if m.notice == "connection lost, retrying" { m.notice = "" }
+        if m.notice == "connection lost, retrying" || m.notice == "server unreachable" { m.notice = "" }
         if !m.code.is_empty() && !m.token.is_empty() {
             m.send(.Join { code: m.code.clone(), name: m.name.clone(), token: m.token.clone() })
         }
@@ -95,9 +95,16 @@ pub fn Model.on_server(mut m: Model, text: str) {
             m.notice = ""
         }
         .Refused(reason) => {
+            // two players pressed the same button; the other press already did the job
+            if reason == "not now" { return }
             if reason == "no such table" {
                 m.screen = .Gone
                 m.token = ""
+            } else if m.screen == Screen.Game && (reason == "table is full" || reason == "join first") {
+                // our seat was released and taken: what is on screen is no longer ours
+                m.screen = .Start
+                m.token = ""
+                m.view = []
             }
             m.notice = reason
         }
