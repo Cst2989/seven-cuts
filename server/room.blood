@@ -1,0 +1,251 @@
+/// One table: who has joined, who is connected, and the match they play.
+/// Everything here is plain data in, messages out. No sockets, clock or randomness.
+namespace server
+
+/// One message for one connection.
+pub struct Out {
+    pub conn: u64
+    pub msg: rules.ServerMsg
+}
+
+/// Messages to send and connections to close after sending.
+pub struct Outbox {
+    pub msgs: Vec<Out>
+    pub close: Vec<u64>
+}
+
+pub fn Outbox.new() -> Outbox { Outbox { msgs: [], close: [] } }
+
+priv fn Outbox.say(mut out: Outbox, conn: u64, move msg: rules.ServerMsg) {
+    out.msgs.push(Out { conn, msg })
+}
+
+priv fn Outbox.refuse(mut out: Outbox, conn: u64, reason: str) {
+    out.msgs.push(Out { conn, msg: .Refused(reason.clone()) })
+}
+
+priv struct Player {
+    name: str
+    /// Empty once the seat has been released.
+    token: str
+    conn: Option<u64>
+}
+
+pub struct Room {
+    priv code: str
+    /// Join order before the match starts, seat order after.
+    priv players: Vec<Player>
+    /// Empty before the fourth player joins, then exactly one match.
+    priv game: Vec<rules.Match>
+    priv last_active_ms: u64
+}
+
+pub fn Room.new(code: str, now_ms: u64) -> Room {
+    Room { code: code.clone(), players: [], game: [], last_active_ms: now_ms }
+}
+
+pub fn Room.code(r: Room) -> str { r.code.clone() }
+
+pub fn Room.started(r: Room) -> bool { !r.game.is_empty() }
+
+pub fn Room.last_active_ms(r: Room) -> u64 { r.last_active_ms }
+
+pub fn Room.connected_count(r: Room) -> u64 {
+    let n: u64 = 0
+    for p in r.players {
+        if p.conn.is_some() { n += 1 }
+    }
+    n
+}
+
+/// A name trimmed of spaces, if it then has 1 to 20 characters.
+pub fn clean_name(name: str) -> Option<str> {
+    let trimmed = name.trim()
+    let count: u64 = 0
+    for _ in trimmed.chars() { count += 1 }
+    if count == 0 || count > 20 { return .None }
+    .Some(trimmed)
+}
+
+priv fn reason_for(e: rules.MoveError) -> str {
+    match e {
+        .NotYourTurn => "not your turn"
+        .CardNotInHand => "you do not hold that card"
+        .NotACut => "that card does not cut"
+        .BadSeat | .BadDeal | .WrongPhase => "not now"
+    }
+}
+
+priv fn next_random(x: u64) -> u64 {
+    let y: u64 = if x == 0 { 0x9E37_79B9_7F4A_7C15 } else { x }
+    y ^= y << 13
+    y ^= y >> 7
+    y ^= y << 17
+    y
+}
+
+priv fn Room.seat_of(r: Room, conn: u64) -> Option<u64> {
+    for i in 0..r.players.len() {
+        if r.players[i].conn == .Some(conn) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn Room.seats(r: Room) -> Vec<rules.Seat> {
+    let seats: Vec<rules.Seat> = []
+    for p in r.players {
+        seats.push(rules.Seat { name: p.name.clone(), connected: p.conn.is_some() })
+    }
+    seats
+}
+
+/// Sends the current state to every connected player: the lobby, or each seat's own view.
+pub fn Room.resend(r: Room, mut out: Outbox) {
+    for i in 0..r.players.len() {
+        let .Some(conn) = r.players[i].conn else { continue }
+        if r.game.is_empty() {
+            out.say(conn, .Lobby { code: r.code.clone(), players: r.seats() })
+        } else {
+            let you = i.to_u8()
+            out.say(conn, .Game { you, seats: r.seats(), view: rules.view_for(r.game[0], you) })
+        }
+    }
+}
+
+/// Puts the four players in a random seat order and deals. Does nothing unless four have joined.
+priv fn Room.deal_in(mut r: Room, seed: u64) -> bool {
+    if r.players.len() != 4 { return false }
+    let order: Vec<u64> = [0, 1, 2, 3]
+    let x = next_random(seed)
+    let i: u64 = 3
+    while i > 0 {
+        x = next_random(x)
+        let j = x % (i + 1)
+        let held = order[i]
+        order[i] = order[j]
+        order[j] = held
+        i -= 1
+    }
+    let seated: Vec<Player> = []
+    for k in order {
+        let p = r.players[k]
+        seated.push(Player { name: p.name.clone(), token: p.token.clone(), conn: p.conn })
+    }
+    let leader = ((x >> 16) % 4).to_u8()
+    let started: Result<rules.Match, rules.MoveError> = try rules.Match.start(next_random(x), leader)
+    let .Ok(m) = started else { return false }
+    r.players = seated
+    r.game = [m]
+    true
+}
+
+/// A browser asks for a place. `token` is what it remembered, `new_token` is what to give a newcomer.
+pub fn Room.join(mut r: Room, conn: u64, name: str, token: str, new_token: str, seed: u64, now_ms: u64, mut out: Outbox) {
+    r.last_active_ms = now_ms
+    if r.seat_of(conn).is_some() {
+        out.refuse(conn, "already joined")
+        return
+    }
+    // a returning player: the token is the proof, the name is ignored
+    if !token.is_empty() {
+        for i in 0..r.players.len() {
+            if r.players[i].token == token {
+                if r.players[i].conn is .Some(old) {
+                    out.say(old, .Replaced)
+                    out.close.push(old)
+                }
+                r.players[i].conn = .Some(conn)
+                out.say(conn, .Welcome { code: r.code.clone(), token: token.clone() })
+                r.resend(mut out)
+                return
+            }
+        }
+    }
+    let .Some(clean) = clean_name(name) else {
+        out.refuse(conn, "name must be 1 to 20 characters")
+        return
+    }
+    if !r.game.is_empty() {
+        // mid-match, only a released seat is open
+        for i in 0..r.players.len() {
+            if r.players[i].token.is_empty() && r.players[i].conn.is_none() {
+                r.players[i] = Player { name: clean, token: new_token.clone(), conn: .Some(conn) }
+                out.say(conn, .Welcome { code: r.code.clone(), token: new_token.clone() })
+                r.resend(mut out)
+                return
+            }
+        }
+        out.refuse(conn, "table is full")
+        return
+    }
+    if r.players.len() >= 4 {
+        out.refuse(conn, "table is full")
+        return
+    }
+    r.players.push(Player { name: clean, token: new_token.clone(), conn: .Some(conn) })
+    out.say(conn, .Welcome { code: r.code.clone(), token: new_token.clone() })
+    if r.players.len() == 4 {
+        let _ = r.deal_in(seed)
+    }
+    r.resend(mut out)
+}
+
+/// A seated browser acts. Anything out of place is refused to the sender only.
+pub fn Room.handle(mut r: Room, conn: u64, msg: rules.ClientMsg, seed: u64, now_ms: u64, mut out: Outbox) {
+    r.last_active_ms = now_ms
+    let .Some(seat_ix) = r.seat_of(conn) else {
+        out.refuse(conn, "join first")
+        return
+    }
+    if msg is .Create(_) | .Join { .. } {
+        out.refuse(conn, "already joined")
+        return
+    }
+    if r.game.is_empty() {
+        out.refuse(conn, "the game has not started")
+        return
+    }
+    let seat = seat_ix.to_u8()
+    let done: Result<(), rules.MoveError> = match msg {
+        .Play(card) => try r.game[0].play(seat, card)
+        .EndTrick => try r.game[0].end_trick(seat)
+        .NextHand => try r.game[0].next_hand(seed)
+        .PlayAgain => {
+            if r.game[0].status() is .Won(_) && r.deal_in(seed) { .Ok(()) } else { .Err(rules.MoveError.WrongPhase) }
+        }
+        .Release(target) => {
+            let t = target.to_u64()
+            if t < r.players.len() && r.players[t].conn.is_none() && !r.players[t].token.is_empty() {
+                r.players[t].token = ""
+                .Ok(())
+            } else {
+                out.refuse(conn, "that seat cannot be released")
+                return
+            }
+        }
+        .Create(_) | .Join { .. } => .Err(rules.MoveError.WrongPhase)
+    }
+    match done {
+        .Ok(_) => r.resend(mut out)
+        .Err(e) => out.refuse(conn, reason_for(e))
+    }
+}
+
+/// A connection went away. In the lobby the place is freed; in a match the seat waits.
+pub fn Room.drop_conn(mut r: Room, conn: u64, now_ms: u64, mut out: Outbox) {
+    let .Some(ix) = r.seat_of(conn) else { return }
+    r.last_active_ms = now_ms
+    if r.game.is_empty() {
+        let kept: Vec<Player> = []
+        for i in 0..r.players.len() {
+            if i != ix {
+                let p = r.players[i]
+                kept.push(Player { name: p.name.clone(), token: p.token.clone(), conn: p.conn })
+            }
+        }
+        r.players = kept
+    } else {
+        r.players[ix].conn = .None
+    }
+    r.resend(mut out)
+}

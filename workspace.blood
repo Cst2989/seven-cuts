@@ -1,5 +1,5 @@
 Workspace {
-    members: ["rules", "proofs/cards_ui", "proofs/ws_echo"]
+    members: ["rules", "server", "proofs/cards_ui", "proofs/ws_echo"]
     toolchain: "0.0.23"
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }

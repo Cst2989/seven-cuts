@@ -1,0 +1,302 @@
+namespace server
+
+priv fn names() -> Vec<str> { ["Ana", "Ion", "Mara", "Ștefan"] }
+
+/// Joins four players on connections 1 to 4 with tokens T1 to T4.
+priv fn full_room(seed: u64) -> Room {
+    let r = Room.new("ABC234", 0)
+    let who = names()
+    for i in 0..4u64 {
+        let out = Outbox.new()
+        r.join(i + 1, who[i], "", "T${i + 1}", seed, 10, mut out)
+    }
+    r
+}
+
+priv fn refusal(out: Outbox, conn: u64) -> str {
+    for o in out.msgs {
+        if o.conn == conn {
+            if o.msg is .Refused(reason) { return reason.clone() }
+        }
+    }
+    ""
+}
+
+/// The `Game` message sent to `conn`, as (seat, view).
+priv fn game_for(out: Outbox, conn: u64) -> Option<(u8, rules.PlayerView)> {
+    for o in out.msgs {
+        if o.conn == conn {
+            if o.msg is .Game { you, view, .. } { return .Some((you, view.clone())) }
+        }
+    }
+    .None
+}
+
+/// The connection whose turn it is, with its view.
+priv fn mover(r: Room) -> Option<(u64, rules.PlayerView)> {
+    let out = Outbox.new()
+    r.resend(mut out)
+    for conn in 1..9u64 {
+        if game_for(out, conn) is .Some(pair) {
+            if pair.1.turn == pair.0 { return .Some((conn, pair.1.clone())) }
+        }
+    }
+    .None
+}
+
+/// Plays first-legal-card moves until the hand in play is over.
+priv fn finish_hand(mut r: Room) {
+    for _ in 0..400u64 {
+        let .Some(pair) = mover(r) else { return }
+        if pair.1.status != rules.MatchStatus.Playing { return }
+        let out = Outbox.new()
+        if pair.1.phase == rules.Phase.LeaderChoice {
+            r.handle(pair.0, .EndTrick, 1, 20, mut out)
+        } else {
+            let .Some(card) = pair.1.legal.get_cloned(0) else { return }
+            r.handle(pair.0, .Play(card), 1, 20, mut out)
+        }
+    }
+}
+
+test "the first player is welcomed and sees the lobby" {
+    let r = Room.new("ABC234", 0)
+    let out = Outbox.new()
+    r.join(7, "  Ana ", "", "T1", 1, 5, mut out)
+    assert out.msgs.len() == 2
+    assert out.msgs[0].conn == 7 && out.msgs[0].msg == rules.ServerMsg.Welcome { code: "ABC234", token: "T1" }
+    assert out.msgs[1].msg == rules.ServerMsg.Lobby { code: "ABC234", players: [rules.Seat { name: "Ana", connected: true }] }
+    assert !r.started() && r.connected_count() == 1 && r.last_active_ms() == 5
+}
+
+test "names are trimmed and must be 1 to 20 characters" {
+    assert clean_name("  Ana ") == .Some("Ana")
+    assert clean_name("ȘȚăâîȘȚăâîȘȚăâîȘȚăâî") == .Some("ȘȚăâîȘȚăâîȘȚăâîȘȚăâî")
+    assert clean_name("") == .None && clean_name("   ") == .None
+    assert clean_name("abcdefghijklmnopqrstu") == .None
+    let r = Room.new("ABC234", 0)
+    let out = Outbox.new()
+    r.join(1, " ", "", "T1", 1, 5, mut out)
+    assert refusal(out, 1) == "name must be 1 to 20 characters"
+    assert r.connected_count() == 0
+}
+
+test "the fourth join starts the game and everyone gets their own seat" {
+    let r = Room.new("ABC234", 0)
+    let who = names()
+    let out = Outbox.new()
+    for i in 0..4u64 {
+        out = Outbox.new()
+        r.join(i + 1, who[i], "", "T${i + 1}", 42, 10, mut out)
+    }
+    assert r.started()
+    let seen: Set<u8> = Set.new()
+    let cards: Set<rules.Card> = Set.new()
+    for conn in 1..5u64 {
+        let .Some(pair) = game_for(out, conn) else {
+            assert false
+            return
+        }
+        assert pair.1.seat == pair.0 && pair.0 < 4
+        assert pair.1.hand.len() == 4
+        seen.insert(pair.0)
+        for card in pair.1.hand { cards.insert(card) }
+    }
+    // four different seats, sixteen different cards: nobody was sent another hand
+    assert seen.len() == 4 && cards.len() == 16
+}
+
+test "a fifth player is refused" {
+    let r = full_room(3)
+    let out = Outbox.new()
+    r.join(9, "Radu", "", "T9", 3, 10, mut out)
+    assert refusal(out, 9) == "table is full"
+    assert out.msgs.len() == 1
+}
+
+test "teams are random, not join order" {
+    let partners: Set<str> = Set.new()
+    for seed in 0..50u64 {
+        let r = full_room(seed * 7919 + 1)
+        let out = Outbox.new()
+        r.resend(mut out)
+        for o in out.msgs {
+            if o.conn == 1 {
+                if o.msg is .Game { you, seats, .. } {
+                    partners.insert(seats[((you + 2) % 4).to_u64()].name.clone())
+                }
+            }
+        }
+    }
+    assert partners.len() == 3
+}
+
+test "leaving the lobby frees the place" {
+    let r = Room.new("ABC234", 0)
+    let out = Outbox.new()
+    r.join(1, "Ana", "", "T1", 1, 5, mut out)
+    r.join(2, "Ion", "", "T2", 1, 5, mut out)
+    out = Outbox.new()
+    r.drop_conn(1, 6, mut out)
+    assert out.msgs.len() == 1 && out.msgs[0].conn == 2
+    assert out.msgs[0].msg == rules.ServerMsg.Lobby { code: "ABC234", players: [rules.Seat { name: "Ion", connected: true }] }
+}
+
+test "a dropped player keeps the seat and returns with the token" {
+    let r = full_room(5)
+    let before = Outbox.new()
+    r.resend(mut before)
+    let .Some(was) = game_for(before, 2) else {
+        assert false
+        return
+    }
+    let out = Outbox.new()
+    r.drop_conn(2, 30, mut out)
+    assert r.connected_count() == 3 && out.msgs.len() == 3
+    if out.msgs[0].msg is .Game { seats, .. } { assert !seats[was.0.to_u64()].connected } else { assert false }
+    out = Outbox.new()
+    r.join(20, "whatever", "T2", "T99", 5, 40, mut out)
+    let .Some(now) = game_for(out, 20) else {
+        assert false
+        return
+    }
+    assert now.0 == was.0 && now.1.hand == was.1.hand
+    assert out.msgs[0].msg == rules.ServerMsg.Welcome { code: "ABC234", token: "T2" }
+    assert r.connected_count() == 4
+}
+
+test "a second tab with the same token replaces the first" {
+    let r = full_room(5)
+    let out = Outbox.new()
+    r.join(30, "Ana", "T1", "T99", 5, 40, mut out)
+    assert out.close == [1]
+    assert out.msgs[0].conn == 1 && out.msgs[0].msg == rules.ServerMsg.Replaced
+    assert game_for(out, 30) is .Some(_)
+    assert game_for(out, 1) is .None
+    assert r.connected_count() == 4
+}
+
+test "a legal move reaches everyone and an illegal one only its sender" {
+    let r = full_room(8)
+    let .Some(pair) = mover(r) else {
+        assert false
+        return
+    }
+    let wrong = if pair.0 == 1 { 2 } else { 1 }
+    let out = Outbox.new()
+    r.handle(wrong, .Play(pair.1.hand[0]), 1, 20, mut out)
+    assert out.msgs.len() == 1 && out.msgs[0].conn == wrong
+    assert refusal(out, wrong) == "not your turn"
+    out = Outbox.new()
+    r.handle(pair.0, .Play(rules.Card { rank: .Seven, suit: .Clubs }), 1, 20, mut out)
+    if !pair.1.hand.contains(rules.Card { rank: .Seven, suit: .Clubs }) {
+        assert refusal(out, pair.0) == "you do not hold that card"
+    }
+    out = Outbox.new()
+    r.handle(pair.0, .Play(pair.1.legal[0]), 1, 21, mut out)
+    assert out.msgs.len() == 4 && r.last_active_ms() == 21
+    for conn in 1..5u64 {
+        let .Some(got) = game_for(out, conn) else {
+            assert false
+            return
+        }
+        assert got.1.trick.len() == 1
+    }
+}
+
+test "messages out of place are refused" {
+    let r = Room.new("ABC234", 0)
+    let out = Outbox.new()
+    r.handle(5, .EndTrick, 1, 5, mut out)
+    assert refusal(out, 5) == "join first"
+    r.join(1, "Ana", "", "T1", 1, 5, mut out)
+    out = Outbox.new()
+    r.handle(1, .Play(rules.Card { rank: .Seven, suit: .Clubs }), 1, 5, mut out)
+    assert refusal(out, 1) == "the game has not started"
+    let full = full_room(4)
+    out = Outbox.new()
+    full.handle(1, .NextHand, 1, 5, mut out)
+    assert refusal(out, 1) == "not now"
+    out = Outbox.new()
+    full.handle(1, .PlayAgain, 1, 5, mut out)
+    assert refusal(out, 1) == "not now"
+    out = Outbox.new()
+    full.handle(1, .Create("x"), 1, 5, mut out)
+    assert refusal(out, 1) == "already joined"
+    out = Outbox.new()
+    full.handle(1, .Release(9), 1, 5, mut out)
+    assert refusal(out, 1) == "that seat cannot be released"
+}
+
+test "next hand deals once, and a second press is refused" {
+    let r = full_room(6)
+    finish_hand(mut r)
+    let out = Outbox.new()
+    r.handle(1, .NextHand, 77, 50, mut out)
+    assert out.msgs.len() == 4
+    let .Some(got) = game_for(out, 1) else {
+        assert false
+        return
+    }
+    assert got.1.status == .Playing && got.1.pile == 16 && got.1.scores[0] + got.1.scores[1] == 8
+    out = Outbox.new()
+    r.handle(2, .NextHand, 78, 51, mut out)
+    assert refusal(out, 2) == "not now" && out.msgs.len() == 1
+}
+
+test "a match runs to a winner, then play again starts fresh with new seats" {
+    let r = full_room(9)
+    for n in 0..80u64 {
+        finish_hand(mut r)
+        let out = Outbox.new()
+        r.handle(1, .NextHand, n + 100, 60, mut out)
+    }
+    let .Some(end) = mover(r) else {
+        assert false
+        return
+    }
+    assert end.1.status is .Won(_)
+    assert end.1.scores[0] >= 100 || end.1.scores[1] >= 100
+    let out = Outbox.new()
+    r.handle(3, .PlayAgain, 1234, 70, mut out)
+    assert out.msgs.len() == 4
+    let .Some(fresh) = game_for(out, 3) else {
+        assert false
+        return
+    }
+    assert fresh.1.status == .Playing && fresh.1.scores == [0, 0] && fresh.1.hand.len() == 4
+    out = Outbox.new()
+    r.handle(4, .PlayAgain, 1235, 71, mut out)
+    assert refusal(out, 4) == "not now"
+}
+
+test "a released seat goes to the next new visitor" {
+    let r = full_room(12)
+    let before = Outbox.new()
+    r.resend(mut before)
+    let .Some(gone) = game_for(before, 4) else {
+        assert false
+        return
+    }
+    let out = Outbox.new()
+    r.handle(1, .Release(gone.0), 1, 20, mut out)
+    assert refusal(out, 1) == "that seat cannot be released"
+    r.drop_conn(4, 21, mut out)
+    out = Outbox.new()
+    r.join(40, "Radu", "", "T40", 1, 22, mut out)
+    assert refusal(out, 40) == "table is full"
+    out = Outbox.new()
+    r.handle(1, .Release(gone.0), 1, 23, mut out)
+    assert out.msgs.len() == 3
+    out = Outbox.new()
+    r.join(41, "Radu", "", "T41", 1, 24, mut out)
+    let .Some(took) = game_for(out, 41) else {
+        assert false
+        return
+    }
+    assert took.0 == gone.0 && took.1.hand == gone.1.hand
+    // the old token no longer opens the seat
+    out = Outbox.new()
+    r.join(42, "Ștefan", "T4", "T42", 1, 25, mut out)
+    assert refusal(out, 42) == "table is full"
+}
