@@ -147,14 +147,13 @@ pub fn Hand.end_trick(mut h: Hand, seat: u8) fails { MoveError } {
     h.finish_trick()
 }
 
-/// After each fourth card: the leader chooses only if the other team is winning and the leader holds a cut.
+/// After each fourth card: the leader chooses whenever they hold a cut, whoever is winning.
 priv fn Hand.round_over(mut h: Hand) {
-    let .Some(winner) = h.winning_seat() else { return }
     let leader_can_cut = false
     for card in h.hands[h.leader.to_u64()] {
         if h.cuts(card) { leader_can_cut = true }
     }
-    if team_of(winner) != team_of(h.leader) && leader_can_cut {
+    if leader_can_cut {
         h.phase = .LeaderChoice
         h.turn = h.leader
     } else {

@@ -26,8 +26,9 @@ pub fn choose(h: rules.Hand, seat: u8) -> BotMove {
     let .Some(any) = legal.get_cloned(0) else { return .End }
     let trick = h.trick()
     if h.phase() == rules.Phase.LeaderChoice {
-        // go on only when there is something on the table worth a cut
-        if trick_points(h) == 0 { return .End }
+        // go on only to take points back from the other team
+        let losing = if h.winning_seat() is .Some(w) { rules.team_of(w) != rules.team_of(seat) } else { false }
+        if !losing || trick_points(h) == 0 { return .End }
         return .Play(any)
     }
     if trick.is_empty() {

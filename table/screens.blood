@@ -187,16 +187,37 @@ priv fn draw_trick(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Loo
     for i in 0..plays.len() {
         if plays[i].card.rank == plays[0].card.rank || plays[i].card.rank == rules.Rank.Seven { best = i }
     }
-    let w: f32 = if plays.len() > 8 { 56.0 } else { 78.0 }
+    let w: f32 = 78.0
+    // one pile per player, in the order they play; each new round lands a little lower on its pile
+    let piles = if plays.len() < 4 { plays.len() } else { 4 }
+    let rounds = (plays.len() + 3) / 4
+    let step: f32 = 34.0
+    let tall = w * 1.42 + step * (if rounds > 1 { rounds - 1 } else { 0 }).to_f32()
     v.col("centre", ui.Box { align: .Center, gap: 8.0, min_h: 176.0, justify: .Center }) { mut v =>
         if !plays.is_empty() {
             line(mut v, "cap", if last { T_LAST_TRICK } else { T_ON_TABLE }, k.dim)
         }
-        v.row("cards", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
-            for i in 0..plays.len() {
-                v.col_ix(i, ui.Box { w: .Fixed { pt: w }, align: .Center, gap: 4.0 }) { mut v =>
-                    draw_card(mut v, 0, plays[i].card, CardLook { w, ring: i == best, dim: last })
-                    line(mut v, "who", seat_name(m, plays[i].seat), k.dim)
+        v.row("cards", ui.Box { w: .Hug, gap: 14.0, align: .Start }) { mut v =>
+            for pile in 0..piles {
+                v.col_ix(pile, ui.Box { w: .Fixed { pt: w }, align: .Center, gap: 4.0 }) { mut v =>
+                    // a covered card shows only its top strip, so a pile reads like a fanned stack
+                    let strip = v.style(ui.Style { clip_children: true })
+                    v.col("pile", ui.Box { w: .Fixed { pt: w }, min_h: tall }) { mut v =>
+                        for round in 0..rounds {
+                            let i = round * 4 + pile
+                            if i < plays.len() {
+                                let look = CardLook { w, ring: i == best, dim: last }
+                                if i + 4 < plays.len() {
+                                    v.col_ix(round, ui.Box { style: strip, w: .Fixed { pt: w }, h: .Fixed { pt: step } }) { mut v =>
+                                        draw_card(mut v, 0, plays[i].card, look)
+                                    }
+                                } else {
+                                    draw_card(mut v, round, plays[i].card, look)
+                                }
+                            }
+                        }
+                    }
+                    line(mut v, "who", seat_name(m, plays[pile].seat), k.dim)
                 }
             }
         }

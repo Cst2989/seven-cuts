@@ -122,3 +122,16 @@ test "a deck with a repeated card is refused" {
     for _ in 0..32u64 { deck.push(Card { rank: .Nine, suit: .Clubs }) }
     assert (try Hand.deal(move deck, 0)).err() == .Some(MoveError.BadDeal)
 }
+
+test "the leader may go on whenever they hold a cut, even when their own team is winning" {
+    // seat 0 leads a nine and holds a second nine; nobody cuts
+    let h = Hand.deal(stacked_deck("9C 8D 8H KS 9H JD JH JS QC QD QH QS 10C 10D 10H 10S")?, 0)?
+    h.play(0, c("9C")?)?
+    h.play(1, c("8D")?)?
+    h.play(2, c("8H")?)?
+    h.play(3, c("KS")?)?
+    assert h.phase() == .LeaderChoice && h.turn() == 0
+    assert h.legal_cards(0) == parse_cards("9H")?
+    h.play(0, c("9H")?)?
+    assert h.trick().len() == 5 && h.turn() == 1
+}

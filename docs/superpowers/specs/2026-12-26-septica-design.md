@@ -105,9 +105,11 @@ drawing cards. Both are tested first in the build (see Build order).
    in seat order. A card **cuts** if it has the same rank as the first card
    of the trick, or if it is a 7. The player of the last cut is winning the
    trick. The first card counts as the first cut.
-3. After a full round of four cards, if the other team is winning, the
-   leader may **continue** by playing another cut. Everyone then plays one
-   more card each. Otherwise the trick ends.
+3. After a full round of four cards, the leader may **continue** by playing
+   another cut, whichever team is winning. Everyone then plays one more card
+   each. If the leader holds no cut, the trick ends by itself.
+   (Changed by the owner on 2026-12-26 after playing: the first version only
+   offered this when the other team was winning.)
 4. The winner's team takes all cards in the trick. Players draw back up to
    four cards and the trick winner leads next.
 5. Each 10 and each ace is worth 1 point, so a hand holds 8 points. Points
