@@ -9,6 +9,8 @@ pub enum Screen { Start, Lobby, Game, Gone }
 pub enum Msg {
     NameChanged { text: str }
     Create
+    /// Play against three computer players.
+    Solo
     JoinTable
     PlayCard { card: rules.Card }
     EndTrick
@@ -139,6 +141,10 @@ pub fn Model.apply(mut m: Model, move msg: Msg) {
         .Create => {
             let .Some(name) = m.clean_name() else { return }
             if m.ready() { m.send(.Create(name)) }
+        }
+        .Solo => {
+            let .Some(name) = m.clean_name() else { return }
+            if m.ready() { m.send(.Solo(name)) }
         }
         .JoinTable => {
             let .Some(name) = m.clean_name() else { return }

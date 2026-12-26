@@ -88,6 +88,20 @@ pub fn Rooms.on_text(mut rs: Rooms, conn: u64, text: str, now_ms: u64, mut out: 
             // a refused name leaves nobody at the table: do not keep it
             if room.connected_count() > 0 { rs.rooms.push(room) }
         }
+        .Solo(name) => {
+            if seated.is_some() {
+                refuse(mut out, conn, "already joined")
+                return
+            }
+            let code = random_code(mut rs.secrets, 6)
+            let token = random_code(mut rs.secrets, 24)
+            let room = Room.new(code, now_ms)
+            room.join(conn, name, "", token, seed, now_ms, mut out)
+            if room.connected_count() > 0 {
+                room.add_bots(seed, mut out)
+                rs.rooms.push(room)
+            }
+        }
         .Join { code, name, token } => {
             if seated.is_some() {
                 refuse(mut out, conn, "already joined")
@@ -125,4 +139,9 @@ pub fn Rooms.expire(mut rs: Rooms, now_ms: u64) -> u64 {
         r.connected_count() > 0 || now_ms <= last || now_ms - last <= IDLE_MS
     })
     before - rs.rooms.len()
+}
+
+/// Gives every table's computer players their chance to move.
+pub fn Rooms.tick(mut rs: Rooms, now_ms: u64, mut out: Outbox) {
+    for room in mut rs.rooms { room.bot_step(now_ms, mut out) }
 }

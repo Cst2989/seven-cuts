@@ -108,6 +108,7 @@ priv fn draw_start(m: Model, k: Look, mut v: ui.View<Msg>) {
         v.field("name", T_NAME, m.name, ui.FieldSpec {}, { move text => Msg.NameChanged(text) })
         if m.code.is_empty() {
             v.button_styled("go", T_NEW_TABLE, k.button, Msg.Create)
+            v.button_styled("solo", T_SOLO, k.small_button, Msg.Solo)
         } else {
             line(mut v, "code", "Table ${std.text.ascii_upper_str(m.code)}", k.body)
             v.button_styled("go", T_JOIN_TABLE, k.button, Msg.JoinTable)

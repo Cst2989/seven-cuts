@@ -12,7 +12,8 @@ scripts/dev.sh
 Open http://127.0.0.1:8787, type a name, press **New table**, and send the address
 (`/t/CODE`) to three friends. Teams are drawn at random when the fourth player joins.
 
-To try it alone, open the address in four tabs and use a different name in each.
+To play by yourself, press **Play alone**: three computer players take the other seats.
+To test the four-player flow alone, open the address in four tabs with a different name in each.
 
 ## Friends on other computers
 

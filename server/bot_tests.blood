@@ -1,0 +1,106 @@
+namespace server
+
+priv fn solo(mut rs: Rooms, now_ms: u64) -> Outbox {
+    let out = Outbox.new()
+    rs.on_text(1, std.json.encode(rules.ClientMsg.Solo("Dan")), now_ms, mut out)
+    out
+}
+
+priv fn view_of(out: Outbox) -> Option<rules.PlayerView> {
+    let found: Option<rules.PlayerView> = .None
+    for o in out.msgs {
+        if o.conn == 1 {
+            if o.msg is .Game { view, .. } { found = .Some(view.clone()) }
+        }
+    }
+    found
+}
+
+test "play alone starts a game at once with three computer players shown as present" {
+    let rs = Rooms.new(3)
+    let out = solo(mut rs, 100)
+    let seen = false
+    for o in out.msgs {
+        if o.msg is .Game { you, seats, view } {
+            seen = true
+            assert seats.len() == 4 && view.hand.len() == 4 && you < 4
+            let bots: u64 = 0
+            for s in seats {
+                assert s.connected
+                if s.name != "Dan" { bots += 1 }
+            }
+            assert bots == 3
+        }
+    }
+    assert seen && rs.len() == 1
+}
+
+test "a visitor cannot take a computer player's seat, and it cannot be released" {
+    let rs = Rooms.new(3)
+    let first = solo(mut rs, 100)
+    let code = ""
+    for o in first.msgs {
+        if o.msg is .Welcome { code: c, .. } { code = c.clone() }
+    }
+    let out = Outbox.new()
+    rs.on_text(2, std.json.encode(rules.ClientMsg.Join { code, name: "Eve", token: "" }), 110, mut out)
+    assert out.msgs.len() == 1 && out.msgs[0].msg == rules.ServerMsg.Refused("table is full")
+    for seat in 0..4u8 {
+        out = Outbox.new()
+        rs.on_text(1, std.json.encode(rules.ClientMsg.Release(seat)), 120, mut out)
+        assert out.msgs[0].msg == rules.ServerMsg.Refused("that seat cannot be released")
+    }
+}
+
+test "computer players wait a moment, then play until it is the person's turn" {
+    let rs = Rooms.new(9)
+    let latest = view_of(solo(mut rs, 1000))
+    let now: u64 = 1000
+    // nothing happens before the pause is over
+    let early = Outbox.new()
+    rs.tick(now + 100, mut early)
+    assert early.msgs.is_empty()
+    let turns: u64 = 0
+    for _ in 0..4000u64 {
+        now += 400
+        let out = Outbox.new()
+        rs.tick(now, mut out)
+        if view_of(out) is .Some(v) { latest = .Some(v) }
+        let .Some(v) = latest else { break }
+        if v.status is .Won(_) { break }
+        if v.status == rules.MatchStatus.HandOver {
+            let next = Outbox.new()
+            rs.on_text(1, "\"NextHand\"", now, mut next)
+            latest = view_of(next)
+            continue
+        }
+        if v.turn == v.seat {
+            turns += 1
+            let reply = Outbox.new()
+            if v.phase == rules.Phase.LeaderChoice {
+                rs.on_text(1, "\"EndTrick\"", now, mut reply)
+            } else {
+                rs.on_text(1, std.json.encode(rules.ClientMsg.Play(v.legal[0])), now, mut reply)
+            }
+            latest = view_of(reply)
+        }
+    }
+    let .Some(end) = latest else {
+        assert false
+        return
+    }
+    // a whole match was played: the computer players never got stuck
+    assert end.status is .Won(_)
+    assert turns > 50
+}
+
+test "a computer player takes points when it can and feeds its partner" {
+    // seat 0 leads a ten; seat 1 holds another ten and a nine: it should cut
+    let h = rules.Hand.deal(rules.stacked_deck("10C 10D 8H KS 9H 9D 8D 8S JC JD JH JS QC QD QH QS")?, 0)?
+    h.play(0, rules.parse_card("10C")?)?
+    assert choose(h, 1) == BotMove.Play(rules.parse_card("10D")?)
+    h.play(1, rules.parse_card("10D")?)?
+    // seat 2's partner (seat 0) is no longer winning and it holds no cut: it keeps its points
+    let pick = choose(h, 2)
+    if pick is .Play(card) { assert rules.points(card) == 0 } else { assert false }
+}

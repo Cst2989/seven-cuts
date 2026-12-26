@@ -174,3 +174,13 @@ test "losing a double press shows nothing, and a returning socket clears unreach
     m.on_host("o")
     assert m.online && m.notice == ""
 }
+
+test "play alone needs a name and sends one message" {
+    let m = Model {}
+    m.on_socket(true)
+    m.apply(.Solo)
+    assert m.notice == "type your name first" && sent(mut m).is_empty()
+    m.apply(.NameChanged("Dan"))
+    m.apply(.Solo)
+    assert sent(mut m) == ["s{\"Solo\":{\"name\":\"Dan\"}}"]
+}

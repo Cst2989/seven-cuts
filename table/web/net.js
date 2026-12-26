@@ -32,7 +32,7 @@ function drain() {
       let text = body
       try {
         const msg = JSON.parse(body)
-        const name = msg?.Create?.name ?? msg?.Join?.name
+        const name = msg?.Create?.name ?? msg?.Solo?.name ?? msg?.Join?.name
         if (name) {
           lastName = name
           sessionStorage.setItem('septica:name', name)

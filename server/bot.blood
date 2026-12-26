@@ -1,0 +1,59 @@
+/// A simple computer player, for playing alone. It knows only what its seat may know.
+namespace server
+
+@derive(Copy, std.Eq, std.Show)
+pub enum BotMove { Play { card: rules.Card }, End }
+
+priv fn trick_points(h: rules.Hand) -> u64 {
+    let total: u64 = 0
+    for p in h.trick() { total += rules.points(p.card) }
+    total
+}
+
+/// The first card that fits, by preference: `want_points` picks tens and aces, otherwise
+/// plain cards; sevens are kept back unless `allow_seven`.
+priv fn pick(cards: Vec<rules.Card>, want_points: bool, allow_seven: bool) -> Option<rules.Card> {
+    for card in cards {
+        let seven = card.rank == rules.Rank.Seven
+        if (rules.points(card) > 0) == want_points && (allow_seven || !seven) { return .Some(card) }
+    }
+    .None
+}
+
+/// What the computer player in `seat` does now. `End` when it has nothing it may play.
+pub fn choose(h: rules.Hand, seat: u8) -> BotMove {
+    let legal = h.legal_cards(seat)
+    let .Some(any) = legal.get_cloned(0) else { return .End }
+    let trick = h.trick()
+    if h.phase() == rules.Phase.LeaderChoice {
+        // go on only when there is something on the table worth a cut
+        if trick_points(h) == 0 { return .End }
+        return .Play(any)
+    }
+    if trick.is_empty() {
+        // lead something cheap and keep the sevens
+        if pick(legal, false, false) is .Some(card) { return .Play(card) }
+        return .Play(any)
+    }
+    let ours = if h.winning_seat() is .Some(w) { rules.team_of(w) == rules.team_of(seat) } else { false }
+    if ours {
+        // partner is winning: hand over points, never waste a cut
+        if pick(legal, true, false) is .Some(card) { return .Play(card) }
+        if pick(legal, false, false) is .Some(card) { return .Play(card) }
+        return .Play(any)
+    }
+    // the other team is winning: cut if there are points to take, same rank before a seven
+    let cuts: Vec<rules.Card> = []
+    let rest: Vec<rules.Card> = []
+    for card in legal {
+        if h.cuts(card) { cuts.push(card) } else { rest.push(card) }
+    }
+    if trick_points(h) > 0 || rest.is_empty() {
+        for card in cuts {
+            if card.rank != rules.Rank.Seven { return .Play(card) }
+        }
+        if cuts.get_cloned(0) is .Some(card) { return .Play(card) }
+    }
+    if pick(rest, false, true) is .Some(card) { return .Play(card) }
+    .Play(any)
+}

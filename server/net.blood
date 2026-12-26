@@ -238,6 +238,7 @@ fn pump_hub(mut h: Hub, now_ms: u64) needs { std.sys.Net, std.sys.Random } {
         h.rooms.stir(bits.0, bits.1)
     }
     for m in inbox { h.rooms.on_text(m.from, m.text, now_ms, mut out) }
+    h.rooms.tick(now_ms, mut out)
     deliver(mut h, out)
     for c in mut h.conns { flush(mut c) }
 

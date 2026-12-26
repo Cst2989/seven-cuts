@@ -29,6 +29,8 @@ priv struct Player {
     /// Empty once the seat has been released.
     token: str
     conn: Option<u64>
+    /// A computer player: always present, never joined or released.
+    bot: bool = false
 }
 
 pub struct Room {
@@ -92,7 +94,7 @@ pub fn Room.seat_of(r: Room, conn: u64) -> Option<u64> {
 priv fn Room.seats(r: Room) -> Vec<rules.Seat> {
     let seats: Vec<rules.Seat> = []
     for p in r.players {
-        seats.push(rules.Seat { name: p.name.clone(), connected: p.conn.is_some() })
+        seats.push(rules.Seat { name: p.name.clone(), connected: p.conn.is_some() || p.bot })
     }
     seats
 }
@@ -127,7 +129,7 @@ priv fn Room.deal_in(mut r: Room, seed: u64) -> bool {
     let seated: Vec<Player> = []
     for k in order {
         let p = r.players[k]
-        seated.push(Player { name: p.name.clone(), token: p.token.clone(), conn: p.conn })
+        seated.push(Player { name: p.name.clone(), token: p.token.clone(), conn: p.conn, bot: p.bot })
     }
     let leader = ((x >> 16) % 4).to_u8()
     let started: Result<rules.Match, rules.MoveError> = try rules.Match.start(next_random(x), leader)
@@ -166,7 +168,7 @@ pub fn Room.join(mut r: Room, conn: u64, name: str, token: str, new_token: str, 
     if !r.game.is_empty() {
         // mid-match, only a released seat is open
         for i in 0..r.players.len() {
-            if r.players[i].token.is_empty() && r.players[i].conn.is_none() {
+            if r.players[i].token.is_empty() && r.players[i].conn.is_none() && !r.players[i].bot {
                 r.players[i] = Player { name: clean, token: new_token.clone(), conn: .Some(conn) }
                 out.say(conn, .Welcome { code: r.code.clone(), token: new_token.clone() })
                 r.resend(mut out)
@@ -195,7 +197,7 @@ pub fn Room.handle(mut r: Room, conn: u64, msg: rules.ClientMsg, seed: u64, now_
         out.refuse(conn, "join first")
         return
     }
-    if msg is .Create(_) | .Join { .. } {
+    if msg is .Create(_) | .Solo(_) | .Join { .. } {
         out.refuse(conn, "already joined")
         return
     }
@@ -221,7 +223,7 @@ pub fn Room.handle(mut r: Room, conn: u64, msg: rules.ClientMsg, seed: u64, now_
                 return
             }
         }
-        .Create(_) | .Join { .. } => .Err(rules.MoveError.WrongPhase)
+        .Create(_) | .Solo(_) | .Join { .. } => .Err(rules.MoveError.WrongPhase)
     }
     match done {
         .Ok(_) => r.resend(mut out)
@@ -238,12 +240,46 @@ pub fn Room.drop_conn(mut r: Room, conn: u64, now_ms: u64, mut out: Outbox) {
         for i in 0..r.players.len() {
             if i != ix {
                 let p = r.players[i]
-                kept.push(Player { name: p.name.clone(), token: p.token.clone(), conn: p.conn })
+                kept.push(Player { name: p.name.clone(), token: p.token.clone(), conn: p.conn, bot: p.bot })
             }
         }
         r.players = kept
     } else {
         r.players[ix].conn = .None
+    }
+    r.resend(mut out)
+}
+
+/// How long a computer player waits before it plays, so a person can follow the cards.
+pub const BOT_PAUSE_MS: u64 = 900
+
+/// Fills the empty places with computer players and deals. For playing alone.
+pub fn Room.add_bots(mut r: Room, seed: u64, mut out: Outbox) {
+    if !r.game.is_empty() { return }
+    let names: Vec<str> = ["Bot Ilinca", "Bot Radu", "Bot Sorina"]
+    for name in names {
+        if r.players.len() < 4 { r.players.push(Player { name: name.clone(), token: "", conn: .None, bot: true }) }
+    }
+    if r.deal_in(seed) { r.resend(mut out) }
+}
+
+/// Lets a computer player act if it is its turn and it has paused long enough.
+/// Does nothing while nobody is watching.
+pub fn Room.bot_step(mut r: Room, now_ms: u64, mut out: Outbox) {
+    if r.game.is_empty() || r.connected_count() == 0 { return }
+    if r.game[0].status() != rules.MatchStatus.Playing { return }
+    let seat = r.game[0].hand().turn()
+    let s = seat.to_u64()
+    if s >= r.players.len() || !r.players[s].bot { return }
+    if now_ms <= r.last_active_ms || now_ms - r.last_active_ms < BOT_PAUSE_MS { return }
+    r.last_active_ms = now_ms
+    let done: Result<(), rules.MoveError> = match choose(r.game[0].hand(), seat) {
+        .Play(card) => try r.game[0].play(seat, card)
+        .End => try r.game[0].end_trick(seat)
+    }
+    // a refused move would repeat forever: ending the trick is the only other thing a seat can do
+    if done.is_err() {
+        if (try r.game[0].end_trick(seat)).is_err() { return }
     }
     r.resend(mut out)
 }

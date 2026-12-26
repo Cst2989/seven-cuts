@@ -33,6 +33,8 @@ pub struct PlayerView {
 @derive(std.Eq, std.Show, std.Json)
 pub enum ClientMsg {
     Create { name: str }
+    /// A table with three computer players, starting at once.
+    Solo { name: str }
     Join { code: str, name: str, token: str }
     Play { card: Card }
     EndTrick
