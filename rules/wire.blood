@@ -29,8 +29,40 @@ pub struct PlayerView {
     pub status: MatchStatus
 }
 
-@derive(Copy, std.Eq, std.Show, std.Json)
-pub enum ClientMsg { Play { card: Card }, EndTrick, NextHand }
+/// What a browser sends.
+@derive(std.Eq, std.Show, std.Json)
+pub enum ClientMsg {
+    Create { name: str }
+    Join { code: str, name: str, token: str }
+    Play { card: Card }
+    EndTrick
+    NextHand
+    PlayAgain
+    Release { seat: u8 }
+}
+
+/// One place at the table as everyone may see it.
+@derive(std.Eq, std.Show, std.Json)
+pub struct Seat {
+    pub name: str
+    pub connected: bool
+}
+
+/// What the server sends to one browser.
+@derive(std.Eq, std.Show, std.Json)
+pub enum ServerMsg {
+    Welcome { code: str, token: str }
+    /// Who has joined so far, in join order.
+    Lobby { code: str, players: Vec<Seat> }
+    /// `seats` has four entries in seat order; `view` is for seat `you` only.
+    Game { you: u8, seats: Vec<Seat>, view: PlayerView }
+    Refused { reason: str }
+    /// Another browser took over this seat.
+    Replaced
+}
+
+/// Longest server message a browser accepts, in bytes.
+pub const MAX_SERVER_TEXT: u64 = 65536
 
 /// Client text that is too long or is not a message.
 pub struct BadMessage { pub reason: str }
@@ -66,4 +98,12 @@ pub fn encode_view(v: PlayerView) -> str { std.json.encode(v) }
 pub fn decode_client(text: str) -> ClientMsg fails { BadMessage } {
     if text.len() > MAX_CLIENT_TEXT { fail BadMessage { reason: "too long" } }
     std.json.decode<ClientMsg>(text) catch { std.json.Bad { .. } => fail BadMessage { reason: "not a message" } }
+}
+
+pub fn encode_server(m: ServerMsg) -> str { std.json.encode(m) }
+
+/// Reads one server message. Refuses long or malformed text without trapping.
+pub fn decode_server(text: str) -> ServerMsg fails { BadMessage } {
+    if text.len() > MAX_SERVER_TEXT { fail BadMessage { reason: "too long" } }
+    std.json.decode<ServerMsg>(text) catch { std.json.Bad { .. } => fail BadMessage { reason: "not a message" } }
 }

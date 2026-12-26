@@ -1,0 +1,36 @@
+namespace rules
+
+priv fn client_round_trip(msg: ClientMsg) -> bool {
+    (try decode_client(std.json.encode(msg))).ok() == .Some(msg.clone())
+}
+
+priv fn server_round_trip(msg: ServerMsg) -> bool {
+    (try decode_server(encode_server(msg))).ok() == .Some(msg.clone())
+}
+
+test "every client message round trips" {
+    assert client_round_trip(.Create("Ana"))
+    assert client_round_trip(.Join { code: "ABC234", name: "Ștefan Țăran", token: "" })
+    assert client_round_trip(.Play(Card { rank: .Ace, suit: .Spades }))
+    assert client_round_trip(.EndTrick)
+    assert client_round_trip(.NextHand)
+    assert client_round_trip(.PlayAgain)
+    assert client_round_trip(.Release(3))
+}
+
+test "every server message round trips" {
+    let seats: Vec<Seat> = [Seat { name: "Ana", connected: true }, Seat { name: "Ion", connected: false }]
+    assert server_round_trip(.Welcome { code: "ABC234", token: "TOKEN" })
+    assert server_round_trip(.Lobby { code: "ABC234", players: seats.clone() })
+    assert server_round_trip(.Game { you: 2, seats: seats.clone(), view: view_for(Match.start(5, 1)?, 2) })
+    assert server_round_trip(.Refused("table is full"))
+    assert server_round_trip(.Replaced)
+}
+
+test "bad server text is refused" {
+    assert (try decode_server("")).is_err()
+    assert (try decode_server("x")).is_err()
+    let long = ""
+    for _ in 0..70000u64 { long.push("x") }
+    assert (try decode_server(long)).is_err()
+}
