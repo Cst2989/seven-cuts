@@ -2,7 +2,7 @@
 namespace table
 
 @derive(Copy, std.Eq, std.Show)
-pub enum Screen { Start, Lobby, Game, Gone }
+pub enum Screen { Start, Help, Lobby, Game, Gone }
 
 /// Everything a player can do on screen.
 @derive(std.Eq, std.Show)
@@ -19,6 +19,8 @@ pub enum Msg {
     Release { seat: u8 }
     CopyLink
     NewTable
+    ShowHelp
+    HideHelp
 }
 
 pub struct Model {
@@ -161,6 +163,9 @@ pub fn Model.apply(mut m: Model, move msg: Msg) {
         .Release(seat) => if m.ready() { m.send(.Release(seat)) }
         .CopyLink => m.out.push("c")
         .NewTable => m.out.push("n")
+        .ShowHelp => m.screen = .Help
+        // only leaves the help page: a game that started meanwhile is not thrown away
+        .HideHelp => if m.screen == Screen.Help { m.screen = .Start }
     }
 }
 

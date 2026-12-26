@@ -75,3 +75,11 @@ test "a view with missing pieces still draws" {
     m.on_server(rules.encode_server(.Game { you: 7, seats: [], view }))
     assert drawn(m) > 5
 }
+
+test "the how to play screen draws its example cards" {
+    let m = Model {}
+    let plain = drawn(m)
+    m.apply(.ShowHelp)
+    // five rules, each with cards beside it: far more on screen than the start page
+    assert drawn(m) > plain + 40
+}

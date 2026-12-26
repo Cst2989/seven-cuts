@@ -184,3 +184,11 @@ test "play alone needs a name and sends one message" {
     m.apply(.Solo)
     assert sent(mut m) == ["s{\"Solo\":{\"name\":\"Dan\"}}"]
 }
+
+test "how to play opens from the start screen and closes back to it" {
+    let m = Model {}
+    m.apply(.ShowHelp)
+    assert m.screen == .Help
+    m.apply(.HideHelp)
+    assert m.screen == .Start && sent(mut m).is_empty()
+}

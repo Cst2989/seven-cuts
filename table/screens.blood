@@ -121,6 +121,7 @@ priv fn draw_start(m: Model, k: Look, mut v: ui.View<Msg>) {
             line(mut v, "code", "Table ${std.text.ascii_upper_str(m.code)}", k.body)
             v.button_styled("go", T_JOIN_TABLE, k.button, Msg.JoinTable)
         }
+        v.button_styled("help", T_HELP, k.small_button, Msg.ShowHelp)
     }
     notice(m, k, mut v)
 }
@@ -145,6 +146,35 @@ priv fn draw_lobby(m: Model, k: Look, mut v: ui.View<Msg>) {
     line(mut v, "count", "Waiting for $missing more", k.body)
     v.button_styled("copy", T_COPY_LINK, k.button, Msg.CopyLink)
     notice(m, k, mut v)
+}
+
+/// One rule: example cards on the left, the words on the right. `ring` marks the winning card.
+priv fn help_row(mut v: ui.View<Msg>, ix: u64, cards: str, ring: u64, words: str, k: Look) {
+    let shown = rules.parse_cards(cards) ?? []
+    v.row_ix(ix, ui.Box { style: k.seat, w: .Fixed { pt: 900.0 }, gap: 18.0, align: .Center }) { mut v =>
+        v.row("cards", ui.Box { w: .Fixed { pt: 350.0 }, gap: 5.0, justify: .Center }) { mut v =>
+            for i in 0..shown.len() {
+                draw_card(mut v, i, shown[i], CardLook { w: 38.0, ring: i == ring })
+            }
+        }
+        v.col("words", ui.Box { gap: 3.0 }) { mut v =>
+            let lines = words.split("\n")
+            for i in 0..lines.len() {
+                v.col_ix(i, ui.Box {}) { mut v => line(mut v, "line", lines[i], k.left_body) }
+            }
+        }
+    }
+}
+
+priv fn draw_help(k: Look, mut v: ui.View<Msg>) {
+    line(mut v, "title", T_HELP, k.big)
+    help_row(mut v, 0, "7C 8D 9H 10S JC QD KH AS", 99, T_HELP_1, k)
+    help_row(mut v, 1, "10H AS 10C AD", 99, T_HELP_2, k)
+    // nine led, king does nothing, nine cuts, seven cuts last and wins
+    help_row(mut v, 2, "9C KD 9H 7S", 3, T_HELP_3, k)
+    help_row(mut v, 3, "9C KD 9H 7S 9D", 4, T_HELP_4, k)
+    help_row(mut v, 4, "10H AS 10C", 99, T_HELP_5, k)
+    v.button_styled("back", T_BACK, k.button, Msg.HideHelp)
 }
 
 priv fn draw_gone(m: Model, k: Look, mut v: ui.View<Msg>) {
@@ -293,6 +323,8 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
             draw_game(m, m.view[0], k, mut v)
         } else if m.screen == Screen.Lobby {
             draw_lobby(m, k, mut v)
+        } else if m.screen == Screen.Help {
+            draw_help(k, mut v)
         } else if m.screen == Screen.Gone {
             draw_gone(m, k, mut v)
         } else {
