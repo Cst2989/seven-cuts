@@ -39,6 +39,14 @@ priv struct Look {
 /// Screens narrower than this get the one-column layout: phones, and tablets held upright.
 pub fn is_phone(width: f32) -> bool { width < 1000.0 }
 
+/// How wide a seat is on a phone. Your partner, across the table, gets the bigger one.
+pub fn phone_seat_w(inner: f32, partner: bool) -> f32 {
+    if partner { least(inner * 0.6, 230.0) } else { least((inner - 40.0) / 2.0, 150.0) }
+}
+
+/// How wide a face-down card is at a phone seat.
+pub fn phone_back_w(partner: bool) -> f32 { if partner { 28.0 } else { 20.0 } }
+
 priv fn least(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
 
 priv fn look(mut v: ui.View<Msg>) -> Look {
@@ -438,6 +446,10 @@ priv fn draw_flyers(mut v: ui.View<Msg>, m: Model) {
 }
 
 priv fn draw_seat(mut v: ui.View<Msg>, key: str, m: Model, view: rules.PlayerView, seat: u8, k: Look) {
+    // on a phone the seats differ in size and say whose side they are on
+    let mate = rules.team_of(seat) == rules.team_of(m.you)
+    let seat_w: f32 = if k.phone { phone_seat_w(k.inner, mate) } else { k.seat_w }
+    let back_w: f32 = if k.phone { phone_back_w(mate) } else { k.back_w }
     let s = seat.to_u64()
     let here = if s < m.seats.len() { m.seats[s].connected } else { true }
     let turn = view.turn == seat && view.status == rules.MatchStatus.Playing && m.stage == Stage.Idle
@@ -454,22 +466,23 @@ priv fn draw_seat(mut v: ui.View<Msg>, key: str, m: Model, view: rules.PlayerVie
     let shown = if arrived > 8 { 8 } else { arrived }
     let most: u64 = if k.phone { 4 } else { 8 }
     if shown > most { shown = most }
-    v.col(key, ui.Box { style: if turn { k.seat_on } else { k.seat }, w: .Fixed { pt: k.seat_w }, gap: if k.phone { 4.0 } else { 8.0 }, align: .Center }) { mut v =>
-        line(mut v, "name", if here { name } else { "$name ($T_AWAY)" }, if turn { k.gold } else { k.body })
-        v.row("backs", ui.Box { w: .Hug, gap: if k.phone { 2.0 } else { 3.0 }, min_h: k.back_w * 1.42 + 1.0 }) { mut v =>
+    v.col(key, ui.Box { style: if turn { k.seat_on } else { k.seat }, w: .Fixed { pt: seat_w }, gap: if k.phone { 4.0 } else { 8.0 }, align: .Center }) { mut v =>
+        if k.phone { line(mut v, "side", if mate { T_PARTNER } else { T_OPPONENT }, if mate { k.gold } else { k.dim }) }
+        line(mut v, "name", if here { name } else { "$name ($T_AWAY)" }, if turn { k.gold } else if k.phone && mate { k.big } else { k.body })
+        v.row("backs", ui.Box { w: .Hug, gap: if k.phone { 2.0 } else { 3.0 }, min_h: back_w * 1.42 + 1.0 }) { mut v =>
             // slots 100 and up: one per face-down card, grouped by seat
-            for i in 0..shown { draw_back(mut v, i, k.back_w, 100 + seat.to_u32() * 16 + i.to_u32(), "back-${seat}-${i}") }
+            for i in 0..shown { draw_back(mut v, i, back_w, 100 + seat.to_u32() * 16 + i.to_u32(), "back-${seat}-${i}") }
             // a card this player has just played sets off from here
             if m.stage == Stage.Land {
                 for i in m.fresh_at..m.table.len() {
-                    if m.table[i].seat == seat { draw_card(mut v, 20 + i, m.table[i].card, CardLook { w: k.back_w }) }
+                    if m.table[i].seat == seat { draw_card(mut v, 20 + i, m.table[i].card, CardLook { w: back_w }) }
                 }
             }
             if takes(m, seat) { draw_taken(mut v, m, k) }
         }
         // the clock's place is always kept, so the seat does not grow when its turn comes
         v.row("timer", ui.Box { w: .Hug, min_h: 18.0, align: .Center }) { mut v =>
-            if turn { draw_clock(mut v, m.turn_left_ms(), k.seat_w - 60.0, k) }
+            if turn { draw_clock(mut v, m.turn_left_ms(), seat_w - 60.0, k) }
         }
         if !here { v.button_styled("free", T_RELEASE, k.small_button, Msg.Release(seat)) }
     }
@@ -662,10 +675,13 @@ priv fn draw_game_phone(m: Model, view: rules.PlayerView, k: Look, mut v: ui.Vie
         v.text("hand", "$T_THIS_HAND ${num(view.hand_points, us)} : ${num(view.hand_points, them)} ", k.left_dim)
         v.text("code", "${m.code} ", k.left_dim)
     }
-    v.row("seats", ui.Box { justify: .SpaceBetween, align: .Start }) { mut v =>
-        draw_seat(mut v, "left", m, view, seat_at(m.you, 1), k)
+    // your partner sits across from you: on top, in the middle, and bigger. The opponents sit lower, at the sides.
+    v.col("seats", ui.Box { gap: 6.0, align: .Center }) { mut v =>
         draw_seat(mut v, "partner", m, view, seat_at(m.you, 2), k)
-        draw_seat(mut v, "right", m, view, seat_at(m.you, 3), k)
+        v.row("sides", ui.Box { justify: .SpaceBetween, align: .Start }) { mut v =>
+            draw_seat(mut v, "left", m, view, seat_at(m.you, 1), k)
+            draw_seat(mut v, "right", m, view, seat_at(m.you, 3), k)
+        }
     }
     draw_trick(mut v, m, view, k)
     draw_status(mut v, m, view, k)
