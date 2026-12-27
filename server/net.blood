@@ -7,6 +7,8 @@ const TICK_MS: u64 = 5
 /// Largest message a browser may send. Real messages are far smaller.
 const MAX_PAYLOAD: u64 = 8192
 const MAX_QUEUED: u64 = 1048576
+/// The most browsers connected at once.
+const MAX_CONNS: u64 = 1000
 /// A ping goes out this often so a quiet table is not mistaken for a dead one.
 const PING_MS: u64 = 25000
 /// No frame at all for this long, pings included, means the browser is gone.
@@ -296,7 +298,8 @@ pub layer Table.Live: Table needs { std.sys.Net, std.sys.Random } {
                 msg: std.bytes.Bytes.new()
                 msg_opcode: 0
                 closing: false
-                dead: false
+                // past the limit a newcomer is hung up on at the next turn
+                dead: h.conns.len() >= MAX_CONNS
                 last_ms: now_ms
                 last_ping_ms: now_ms
             }

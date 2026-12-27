@@ -1,0 +1,28 @@
+# Fly.io settings for Seven Cuts. One small machine: tables live in its memory,
+# so it must never be scaled past one.
+app = "seven-cuts"
+primary_region = "fra"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  # sleeps when nobody is connected and wakes on the next visit; a sleeping machine forgets its tables
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 800
+    hard_limit = 1000
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "30s"
+    timeout = "3s"
+    grace_period = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

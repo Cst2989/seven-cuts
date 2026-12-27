@@ -46,3 +46,16 @@ node server/e2e.mjs        # plays a whole match against a running server
 ## Not built yet
 
 Video calling, phone layout, and picture-card art.
+
+## Putting it online
+
+The whole game is one container: the server, which also serves the page.
+
+    docker build -t seven-cuts .
+    docker run --rm -p 8787:8787 seven-cuts
+
+`fly.toml` holds the settings for Fly.io (`fly launch --copy-config`, then `fly deploy`).
+Run exactly one machine: tables live in the server's memory and two machines would not share them.
+A restart or redeploy ends the games in progress.
+
+The server keeps at most 200 tables and 1000 connected browsers.

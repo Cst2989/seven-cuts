@@ -164,3 +164,15 @@ test "tokens and deals come from separate streams" {
     let c = deal_and_tokens(6, 1)
     assert c.0 != a.0
 }
+
+test "a full server opens no more tables, but its tables still take players" {
+    let rs = Rooms.new(4)
+    let first = welcome_code(send(mut rs, 1, .Create("Ana"), 10))
+    for i in 1..MAX_ROOMS { let _ = send(mut rs, 10 + i * 2, .Solo("P$i"), 10) }
+    assert rs.len() == MAX_ROOMS
+    assert first_refusal(send(mut rs, 5, .Create("Ion"), 20)) == "the server is full, try again later"
+    assert first_refusal(send(mut rs, 6, .Solo("Ion"), 20)) == "the server is full, try again later"
+    assert rs.len() == MAX_ROOMS
+    let joined = send(mut rs, 7, .Join { code: first.clone(), name: "Mara", token: "" }, 20)
+    assert first_refusal(joined).is_empty() && !welcome_code(joined).is_empty()
+}

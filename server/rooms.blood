@@ -4,6 +4,9 @@ namespace server
 /// A table nobody is connected to is removed after this long.
 pub const IDLE_MS: u64 = 7200000
 
+/// The most tables kept at once. Past this, no new table opens until one expires.
+pub const MAX_ROOMS: u64 = 200
+
 priv const ALPHABET: str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 pub struct Rooms {
@@ -77,6 +80,10 @@ pub fn Rooms.on_text(mut rs: Rooms, conn: u64, text: str, now_ms: u64, mut out: 
                 refuse(mut out, conn, "already joined")
                 return
             }
+            if rs.rooms.len() >= MAX_ROOMS {
+                refuse(mut out, conn, "the server is full, try again later")
+                return
+            }
             let code = random_code(mut rs.secrets, 6)
             for _ in 0..20u64 {
                 if rs.by_code(code).is_none() { break }
@@ -91,6 +98,10 @@ pub fn Rooms.on_text(mut rs: Rooms, conn: u64, text: str, now_ms: u64, mut out: 
         .Solo(name) => {
             if seated.is_some() {
                 refuse(mut out, conn, "already joined")
+                return
+            }
+            if rs.rooms.len() >= MAX_ROOMS {
+                refuse(mut out, conn, "the server is full, try again later")
                 return
             }
             let code = random_code(mut rs.secrets, 6)
