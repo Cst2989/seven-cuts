@@ -46,7 +46,7 @@ function drain() {
     } else if (line === 'c') {
       navigator.clipboard?.writeText(`${location.origin}/t/${code}`).catch(() => {})
     } else if (line === 'n') {
-      location.href = '/'
+      location.href = '/play'
     }
   }
 }

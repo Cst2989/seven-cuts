@@ -1,25 +1,89 @@
-# Septica
+<p align="center">
+  <img src="table/web/logo-mark.svg" alt="Seven Cuts" width="150">
+</p>
 
-Romanian Septica for four friends, two against two, first team to 100.
+<h1 align="center">Seven Cuts</h1>
+
+<p align="center">
+  Septica, the Romanian card game, for four friends.<br>
+  Two against two, first team to 100.
+</p>
+
+<p align="center">
+  <a href="https://seven-cuts.fly.dev"><b>Play it at seven-cuts.fly.dev</b></a>
+</p>
+
+![The table mid-game: four seats, a trick on the felt, and the chat beside it](docs/img/table.png)
+
+## What it is
+
+Open a table, send one link to three friends, and the cards are dealt when the fourth
+player sits down. No accounts and nothing to install.
+
+- **Teams by luck.** Seats are shuffled when the game starts. Your partner sits across from you.
+- **Play alone.** Three computer players take the other seats.
+- **A 10-second turn clock**, kept by the server. Run out and a sensible card is played for you.
+- **Animations that explain the game**: the shuffle and deal, each card landing, and the
+  finished trick flying to whoever won it.
+- **A chat beside the table**, with emojis and card ranks that float across the felt.
+- **Drop out, drop back in.** Refresh or reopen the link and you are back in your seat.
+
 The server and the card table are both written in [Blood](https://github.com/anomalyco/blood) 0.0.23.
+The table is Blood's UI compiled to WebAssembly and drawn on a canvas.
 
-## Play
+## The rules, briefly
+
+- 32 cards, from 7 up to the ace. Everyone holds four.
+- Only tens and aces are worth anything: one point each, eight points in a hand.
+- The leader plays any card and the others follow with any card.
+- A card of the same rank as the first one **cuts**. So does any 7. The last cut takes the trick.
+- After each round of four cards, the leader may play another cut and everyone plays again.
+- The winner's team keeps the cards, all draw back up to four, and the winner leads.
+- First team to 100 points wins.
+
+The game has a "How to play" page with example cards.
+
+![The landing page](docs/img/landing.png)
+
+## Run it on your computer
+
+You need [Blood](https://github.com/anomalyco/blood) 0.0.23, `lld` for the WebAssembly build, and Python 3.
 
 ```
 scripts/dev.sh
 ```
 
-Open http://127.0.0.1:8787, type a name, press **New table**, and send the address
-(`/t/CODE`) to three friends. Teams are drawn at random when the fourth player joins.
+Open http://127.0.0.1:8787. To try the four-player flow by yourself, open the table's
+link in four tabs with a different name in each.
 
-To play by yourself, press **Play alone**: three computer players take the other seats.
-To test the four-player flow alone, open the address in four tabs with a different name in each.
+By default only this computer can reach the server. `SEPTICA_ADDR=any scripts/dev.sh`
+lets other devices on the network in.
 
-## Friends on other computers
+## Put it online
 
-The server only listens on this computer. To let friends in, put a tunnel in front of
-port 8787 (for example `cloudflared tunnel --url http://127.0.0.1:8787`) and share the
-address it prints. Tables live in memory: stopping the server ends every game.
+The whole game is one container: the server, which also serves the pages.
+
+```
+docker build -t seven-cuts .
+docker run --rm -p 8787:8787 seven-cuts
+```
+
+`fly.toml` holds the settings for [Fly.io](https://fly.io). To ship a new version:
+
+```
+fly deploy --ha=false
+```
+
+Three things to know before you do:
+
+- **Run exactly one machine.** Tables live in the server's memory, and two machines would not share them.
+- **A restart or redeploy ends every game in progress.**
+- The machine sleeps when nobody is connected, and a sleeping machine forgets its tables.
+
+The server keeps at most 200 tables and 1000 connected browsers.
+
+The preview shown when a link is pasted into a chat app points at `seven-cuts.fly.dev`.
+On another address, change the `og:image` lines in `table/web/index.html` and `table/web/landing.html`.
 
 ## If someone drops out
 
@@ -28,13 +92,16 @@ again with the same name on the same browser does too. If neither works, any oth
 player can press **Release seat** next to their name, and the next person to open the
 link takes that seat and its cards.
 
-## Layout
+## How the code is laid out
 
-- `rules/` the game itself: cards, tricks, scoring, messages. No I/O.
-- `server/` tables, invites, seats, and the WebSocket program.
-- `table/` the screens, drawn by Blood and compiled to WebAssembly.
-- `web/host/` Blood's browser host, fetched unmodified by `scripts/fetch-ui-host.sh`.
-- `proofs/` the two throwaway experiments the design was checked with.
+| Folder | What is in it |
+| --- | --- |
+| `rules/` | The game itself: cards, tricks, scoring, and the messages. No input or output. |
+| `server/` | Tables, invites, seats, the turn clock, chat, and the WebSocket program. |
+| `table/` | The screens, drawn by Blood and compiled to WebAssembly. `table/web/` holds the pages. |
+| `web/host/` | Blood's browser host, fetched unmodified by `scripts/fetch-ui-host.sh`. |
+| `proofs/` | The two throwaway experiments the design was checked with. |
+| `docs/` | The design notes and the pictures on this page. |
 
 ## Checks
 
@@ -45,17 +112,4 @@ node server/e2e.mjs        # plays a whole match against a running server
 
 ## Not built yet
 
-Video calling, phone layout, and picture-card art.
-
-## Putting it online
-
-The whole game is one container: the server, which also serves the page.
-
-    docker build -t seven-cuts .
-    docker run --rm -p 8787:8787 seven-cuts
-
-`fly.toml` holds the settings for Fly.io (`fly launch --copy-config`, then `fly deploy`).
-Run exactly one machine: tables live in the server's memory and two machines would not share them.
-A restart or redeploy ends the games in progress.
-
-The server keeps at most 200 tables and 1000 connected browsers.
+Video calling, a phone layout, and picture-card art.

@@ -8,6 +8,7 @@ const ROUTE_WS: u32 = 1
 const ROUTE_STATIC: u32 = 2
 const ROUTE_HEALTH: u32 = 3
 const ROUTE_TABLE_PAGE: u32 = 4
+const ROUTE_PLAY: u32 = 5
 
 fn upgrade_outcome(req: http.Request) -> http.Outcome {
     let key: str = req.header("Sec-WebSocket-Key") ?? ""
@@ -31,6 +32,7 @@ pub layer GameExchange: http.Exchange needs { Table, std.sys.Net, std.sys.Fs, st
         b.add(.Get, "/static/*path", ROUTE_STATIC)?
         b.add(.Get, "/health", ROUTE_HEALTH)?
         b.add(.Get, "/t/*code", ROUTE_TABLE_PAGE)?
+        b.add(.Get, "/play", ROUTE_PLAY)?
     }
 
     fn handle(meta: http.RequestMeta, mut req: http.Request, body: http.CompletedBody) -> http.Outcome {
@@ -43,7 +45,9 @@ pub layer GameExchange: http.Exchange needs { Table, std.sys.Net, std.sys.Fs, st
                 http.Outcome.Reply(http.serve_file(web, "/$rel", req))
             }
             3 => http.Outcome.Reply(http.Response.text(200, Table.health()))
-            // the start page and every invite link are the same page
+            // the front door: what the game is, and a way in
+            0 => http.Outcome.Reply(http.serve_file(web, "/landing.html", req))
+            // the game's start screen and every invite link are the same page
             _ => http.Outcome.Reply(http.serve_file(web, "/index.html", req))
         }
     }
