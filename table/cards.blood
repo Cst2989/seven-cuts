@@ -32,6 +32,8 @@ pub struct CardLook {
     pub dim: bool = false
     /// Clicking plays the card.
     pub playable: bool = false
+    /// The same card drawn elsewhere on the next frame glides there from here.
+    pub moves: bool = true
 }
 
 pub fn draw_card(mut v: ui.View<Msg>, ix: u64, card: rules.Card, k: CardLook) {
@@ -63,11 +65,14 @@ pub fn draw_card(mut v: ui.View<Msg>, ix: u64, card: rules.Card, k: CardLook) {
             v.text_box("big", suit_glyph(card.suit), .Fixed { pt: k.w * 0.58 }, .Hug, pip)
         }
     }
+    if k.moves { v.shared("card-${rules.card_text(card)}") }
 }
 
 /// A face-down card: the brand's dark ground with the logo. `slot` names the place the page
-/// script lays the logo picture over; every back on screen needs its own number.
-pub fn draw_back(mut v: ui.View<Msg>, ix: u64, w: f32, slot: u32) {
+/// script lays the logo picture over; every back on screen needs its own number, and 0 means
+/// no logo (a card in flight is gone before a picture could follow it). A back with a `tag`
+/// glides to wherever that tag is drawn next.
+pub fn draw_back(mut v: ui.View<Msg>, ix: u64, w: f32, slot: u32, tag: str) {
     let back = v.style(ui.Style {
         bg: .Some(ui.Color.srgb(15, 23, 20, 1.0))
         border_w: 2.0
@@ -79,6 +84,7 @@ pub fn draw_back(mut v: ui.View<Msg>, ix: u64, w: f32, slot: u32) {
         shadow_alpha: 0.4
     })
     v.col_ix(ix, ui.Box { style: back, w: .Fixed { pt: w }, h: .Fixed { pt: w * 1.42 }, align: .Center, justify: .Center }) { mut v =>
-        v.surface("logo", slot, .Fixed { pt: w - 8.0 }, .Fixed { pt: (w - 8.0) * 1.25 })
+        if slot != 0 { v.surface("logo", slot, .Fixed { pt: w - 8.0 }, .Fixed { pt: (w - 8.0) * 1.25 }) }
     }
+    if !tag.is_empty() { v.shared(tag) }
 }

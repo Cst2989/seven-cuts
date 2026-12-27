@@ -143,5 +143,8 @@ pub fn Rooms.expire(mut rs: Rooms, now_ms: u64) -> u64 {
 
 /// Gives every table's computer players their chance to move.
 pub fn Rooms.tick(mut rs: Rooms, now_ms: u64, mut out: Outbox) {
-    for room in mut rs.rooms { room.bot_step(now_ms, mut out) }
+    for room in mut rs.rooms {
+        room.bot_step(now_ms, mut out)
+        room.clock_step(now_ms, mut out)
+    }
 }

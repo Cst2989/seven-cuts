@@ -1,0 +1,261 @@
+/// How the table moves from one server view to the next: the deal, a card landing, a trick
+/// going to its winner, new cards being drawn. Only what is shown and when; no drawing here.
+namespace table
+
+@derive(Copy, std.Eq, std.Show)
+pub enum Stage {
+    Idle
+    /// The deck is shuffled, then the cards go out one at a time.
+    Deal
+    /// A card another player has just played is still at their seat, about to move.
+    Land
+    /// A move is finishing; nothing new is shown until it has.
+    Settle
+    /// The finished trick stays on the table so everyone can read it.
+    Hold
+    /// The finished trick is on its way to the winner.
+    Sweep
+    /// New cards are still at the deck, about to move to their hands.
+    Draw
+}
+
+pub const SHUFFLE_MS: u64 = 1000
+pub const DEAL_STEP_MS: u64 = 100
+pub const LAND_MS: u64 = 60
+pub const SETTLE_MS: u64 = 380
+pub const HOLD_MS: u64 = 750
+pub const SWEEP_MS: u64 = 650
+
+/// One game message from the server, and when it came.
+pub struct Arrived {
+    pub you: u8
+    pub seats: Vec<rules.Seat>
+    pub view: rules.PlayerView
+    pub at_ms: u64
+}
+
+priv fn at(v: Vec<u64>, i: u64) -> u64 { if i < v.len() { v[i] } else { 0 } }
+
+priv fn taken(v: rules.PlayerView) -> u64 { at(v.taken, 0) + at(v.taken, 1) }
+
+/// A hand nobody has played a card in yet.
+priv fn fresh_deal(v: rules.PlayerView) -> bool {
+    v.status == rules.MatchStatus.Playing && v.trick.is_empty() && v.last_trick.is_empty() && taken(v) == 0
+}
+
+priv fn same_cards(a: Vec<rules.Card>, b: Vec<rules.Card>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+priv fn copy_plays(src: Vec<rules.Played>) -> Vec<rules.Played> {
+    let out: Vec<rules.Played> = []
+    for p in src { out.push(rules.Played { seat: p.seat, card: p.card }) }
+    out
+}
+
+priv fn copy_arrived(a: Arrived) -> Arrived {
+    Arrived { you: a.you, seats: a.seats.clone(), view: a.view.clone(), at_ms: a.at_ms }
+}
+
+/// Nothing is moving and nothing is waiting to be shown.
+pub fn Model.idle(m: Model) -> bool { m.stage == Stage.Idle && m.waiting.is_empty() }
+
+priv fn Model.begin(mut m: Model, stage: Stage, lasts_ms: u64) {
+    m.stage = stage
+    m.stage_from = m.now_ms
+    m.stage_end = m.now_ms + lasts_ms
+}
+
+/// Stops every animation and forgets what was waiting. For leaving the table.
+pub fn Model.still(mut m: Model) {
+    m.stage = .Idle
+    m.waiting = []
+    m.after = []
+    m.table = []
+    m.fresh_at = 0
+    m.sweep = .None
+    m.taker = .None
+    m.before_draw = []
+    m.held = []
+    m.clocked = false
+}
+
+/// How many of the sixteen cards have left the deck in the deal being shown.
+pub fn Model.dealt(m: Model) -> u64 {
+    if m.stage != Stage.Deal { return 16 }
+    let gone = std.u64.saturating_sub(m.now_ms, m.stage_from)
+    if gone < SHUFFLE_MS { return 0 }
+    let n = (gone - SHUFFLE_MS) / DEAL_STEP_MS
+    if n > 16 { 16 } else { n }
+}
+
+/// How many cards `seat` has been dealt so far. The leader gets the first card.
+pub fn Model.dealt_to(m: Model, seat: u8) -> u64 {
+    let leader = if m.view.len() == 1 { m.view[0].leader % 4 } else { 0u8 }
+    let offset = ((seat % 4 + 4 - leader) % 4).to_u64()
+    let d = m.dealt()
+    if d > offset { (d - offset + 3) / 4 } else { 0 }
+}
+
+/// Table cards that are still drawn at the seat of the player who played them.
+pub fn Model.at_seats(m: Model) -> u64 {
+    if m.stage != Stage.Land { return 0 }
+    m.others_fresh()
+}
+
+priv fn Model.others_fresh(m: Model) -> u64 {
+    let n: u64 = 0
+    for i in m.fresh_at..m.table.len() {
+        if m.table[i].seat != m.you { n += 1 }
+    }
+    n
+}
+
+/// Time the seat to move has left. 0 while the table is moving or no clock runs.
+pub fn Model.turn_left_ms(m: Model) -> u64 {
+    if m.stage != Stage.Idle || !m.clocked || m.view.len() != 1 { return 0 }
+    if m.view[0].status != rules.MatchStatus.Playing { return 0 }
+    std.u64.saturating_sub(m.turn_ends_ms, m.now_ms)
+}
+
+/// Makes `view` the one on screen, with its turn clock counted from when it arrived.
+priv fn Model.put(mut m: Model, move view: rules.PlayerView, at_ms: u64) {
+    m.clocked = view.turn_left_ms > 0
+    m.turn_ends_ms = at_ms + view.turn_left_ms
+    m.view = [view]
+}
+
+/// Shows waiting messages, one at a time, whenever the table is still.
+pub fn Model.advance(mut m: Model) {
+    if m.stage != Stage.Idle || m.waiting.is_empty() { return }
+    let queued = std.mem.take(mut m.waiting)
+    for a in queued {
+        // the first message that starts an animation makes the rest wait again
+        if m.stage == Stage.Idle { m.show(a) } else { m.waiting.push(copy_arrived(a)) }
+    }
+}
+
+/// Starts showing one message: works out what changed and which animation tells it.
+priv fn Model.show(mut m: Model, a: Arrived) {
+    m.you = a.you % 4
+    m.seats = a.seats.clone()
+    if m.view.len() != 1 {
+        // the first thing seen at this table: no earlier picture to move from
+        m.table = copy_plays(a.view.trick)
+        m.fresh_at = m.table.len()
+        let deal = fresh_deal(a.view)
+        m.put(a.view.clone(), a.at_ms)
+        if deal { m.begin(.Deal, 0) }
+        return
+    }
+    let old = m.view[0].clone()
+    if fresh_deal(a.view) && !(fresh_deal(old) && same_cards(old.hand, a.view.hand)) {
+        m.table = []
+        m.fresh_at = 0
+        m.put(a.view.clone(), a.at_ms)
+        m.begin(.Deal, 0)
+        return
+    }
+    let shown = m.table.len()
+    if taken(a.view) != taken(old) && !a.view.last_trick.is_empty() {
+        // a trick ended: keep the old picture, with the last cards added, until it has been swept
+        let full = copy_plays(a.view.last_trick)
+        let start = if shown <= full.len() { shown } else { full.len() }
+        let mid = old
+        mid.legal = []
+        mid.turn_left_ms = 0
+        for i in start..full.len() {
+            let p = full[i]
+            mid.hand.retain({ c => c != p.card })
+            let s = p.seat.to_u64()
+            if s < mid.counts.len() && mid.counts[s] > 0 { mid.counts[s] -= 1 }
+        }
+        m.table = full
+        m.fresh_at = start
+        m.view = [mid]
+        m.clocked = false
+        m.taker = a.view.last_winner
+        m.after = [copy_arrived(a)]
+        if m.others_fresh() > 0 { m.begin(.Land, LAND_MS) } else { m.begin(.Hold, HOLD_MS) }
+        return
+    }
+    if a.view.trick.len() > shown {
+        m.table = copy_plays(a.view.trick)
+        m.fresh_at = shown
+        m.put(a.view.clone(), a.at_ms)
+        if m.others_fresh() > 0 { m.begin(.Land, LAND_MS) } else { m.begin(.Settle, SETTLE_MS) }
+        return
+    }
+    m.table = copy_plays(a.view.trick)
+    m.fresh_at = m.table.len()
+    m.put(a.view.clone(), a.at_ms)
+}
+
+/// The swept trick is gone: show the view that was waiting behind it, with the new cards
+/// starting at the deck.
+priv fn Model.finish_trick(mut m: Model) {
+    m.sweep = .None
+    m.taker = .None
+    m.table = []
+    m.fresh_at = 0
+    let next: Result<Arrived, std.NotFound> = try m.after.remove(0)
+    let .Ok(a) = next else {
+        m.stage = .Idle
+        return
+    }
+    if m.view.len() == 1 {
+        m.before_draw = m.view[0].counts.clone()
+        m.held = m.view[0].hand.clone()
+    }
+    m.table = copy_plays(a.view.trick)
+    m.fresh_at = m.table.len()
+    let playing = a.view.status == rules.MatchStatus.Playing
+    m.put(a.view.clone(), a.at_ms)
+    if playing {
+        m.begin(.Draw, LAND_MS)
+    } else {
+        m.before_draw = []
+        m.held = []
+        m.stage = .Idle
+    }
+}
+
+/// The page's clock. Moves whatever is being shown along.
+pub fn Model.tick(mut m: Model, now_ms: u64) {
+    if now_ms <= m.now_ms { return }
+    let was_busy = m.stage != Stage.Idle
+    let had_clock = m.turn_left_ms() > 0
+    m.now_ms = now_ms
+    match m.stage {
+        .Idle => {}
+        .Deal => if now_ms >= m.stage_from + SHUFFLE_MS + 16 * DEAL_STEP_MS + SETTLE_MS { m.stage = .Idle }
+        .Land => if now_ms >= m.stage_end {
+            m.fresh_at = m.table.len()
+            if m.after.is_empty() { m.begin(.Settle, SETTLE_MS) } else { m.begin(.Hold, HOLD_MS) }
+        }
+        .Settle => if now_ms >= m.stage_end { m.stage = .Idle }
+        .Hold => if now_ms >= m.stage_end {
+            m.sweep = m.taker
+            m.begin(.Sweep, SWEEP_MS)
+        }
+        .Sweep => if now_ms >= m.stage_end { m.finish_trick() }
+        .Draw => if now_ms >= m.stage_end {
+            m.before_draw = []
+            m.held = []
+            m.begin(.Settle, SETTLE_MS)
+        }
+    }
+    m.advance()
+    if m.screen == Screen.Game && (was_busy || had_clock || m.stage != Stage.Idle) { m.dirty = true }
+}
+
+/// True once since the last call if the screen needs drawing again.
+pub fn Model.take_dirty(mut m: Model) -> bool {
+    let d = m.dirty
+    m.dirty = false
+    d
+}

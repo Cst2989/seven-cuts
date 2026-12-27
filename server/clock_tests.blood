@@ -1,0 +1,68 @@
+namespace server
+
+priv fn four_people(now_ms: u64) -> Rooms {
+    let rs = Rooms.new(11)
+    let out = Outbox.new()
+    rs.on_text(1, std.json.encode(rules.ClientMsg.Create("Ana")), now_ms, mut out)
+    let code = ""
+    for o in out.msgs {
+        if o.msg is .Welcome { code: c, .. } { code = c.clone() }
+    }
+    for i in 2..5u64 {
+        rs.on_text(i, std.json.encode(rules.ClientMsg.Join { code: code.clone(), name: "P$i", token: "" }), now_ms, mut out)
+    }
+    rs
+}
+
+priv fn any_view(out: Outbox) -> Option<rules.PlayerView> {
+    let found: Option<rules.PlayerView> = .None
+    for o in out.msgs {
+        if o.msg is .Game { view, .. } { found = .Some(view.clone()) }
+    }
+    found
+}
+
+test "a turn lasts ten seconds, plus time for the deal to be shown" {
+    let rs = four_people(1000)
+    let out = Outbox.new()
+    // someone reconnecting two seconds in is told what is left
+    rs.on_close(1, 3000, mut out)
+    let .Some(v) = any_view(out) else {
+        assert false
+        return
+    }
+    assert v.turn_left_ms == TURN_MS + DEAL_SHOW_MS - 2000
+}
+
+test "a player who runs out of time has a card played for them" {
+    let rs = four_people(1000)
+    let quiet = Outbox.new()
+    rs.tick(1000 + DEAL_SHOW_MS + TURN_MS - 1, mut quiet)
+    assert quiet.msgs.is_empty()
+    let out = Outbox.new()
+    rs.tick(1000 + DEAL_SHOW_MS + TURN_MS, mut out)
+    let .Some(v) = any_view(out) else {
+        assert false
+        return
+    }
+    assert v.trick.len() == 1 && out.msgs.len() == 4
+    assert v.turn_left_ms == TURN_MS
+}
+
+test "four silent players still finish a hand on the clock" {
+    let rs = four_people(0)
+    let now: u64 = 0
+    let done = false
+    for _ in 0..200u64 {
+        now += 13000
+        let out = Outbox.new()
+        rs.tick(now, mut out)
+        if any_view(out) is .Some(v) {
+            if v.status == rules.MatchStatus.HandOver {
+                done = true
+                break
+            }
+        }
+    }
+    assert done
+}

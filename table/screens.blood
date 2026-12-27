@@ -13,6 +13,7 @@ priv struct Look {
     left_body: ui.StyleId
     left_dim: ui.StyleId
     gold: ui.StyleId
+    gold_big: ui.StyleId
     warn: ui.StyleId
     button: ui.StyleId
     small_button: ui.StyleId
@@ -52,6 +53,7 @@ priv fn look(mut v: ui.View<Msg>) -> Look {
         left_body: v.style(ui.Style { color: .Some(cream), font: ui.Font { size_pt: 15.0 } })
         left_dim: v.style(ui.Style { color: .Some(ui.Color.srgb(170, 196, 178, 1.0)), font: ui.Font { size_pt: 13.0 } })
         gold: v.style(ui.Style { color: .Some(gold), text_align: .Some(.Center), font: ui.Font { size_pt: 15.0 } })
+        gold_big: v.style(ui.Style { color: .Some(gold), text_align: .Some(.Center), font: ui.Font { size_pt: 24.0, face: 1 } })
         warn: v.style(ui.Style { color: .Some(ui.Color.srgb(255, 190, 170, 1.0)), text_align: .Some(.Center), font: ui.Font { size_pt: 14.0 } })
         button: v.style(ui.Style {
             bg: .Some(red)
@@ -154,7 +156,7 @@ priv fn help_row(mut v: ui.View<Msg>, ix: u64, cards: str, ring: u64, words: str
     v.row_ix(ix, ui.Box { style: k.seat, w: .Fixed { pt: 900.0 }, gap: 18.0, align: .Center }) { mut v =>
         v.row("cards", ui.Box { w: .Fixed { pt: 350.0 }, gap: 5.0, justify: .Center }) { mut v =>
             for i in 0..shown.len() {
-                draw_card(mut v, i, shown[i], CardLook { w: 38.0, ring: i == ring })
+                draw_card(mut v, i, shown[i], CardLook { w: 38.0, ring: i == ring, moves: false })
             }
         }
         v.col("words", ui.Box { gap: 3.0 }) { mut v =>
@@ -186,18 +188,65 @@ priv fn draw_gone(m: Model, k: Look, mut v: ui.View<Msg>) {
 }
 
 /// Another player's place: name, face-down cards, and a way to free the seat if they left.
+/// The time the seat to move has left: a bar that runs down, and the seconds.
+priv fn draw_clock(mut v: ui.View<Msg>, left_ms: u64, w: f32, k: Look) {
+    if left_ms == 0 { return }
+    let capped = if left_ms > 10000 { 10000 } else { left_ms }
+    let low = capped <= 3000
+    let ink = if low { ui.Color.srgb(229, 68, 58, 1.0) } else { ui.Color.srgb(244, 196, 78, 1.0) }
+    let track = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.4)), radius: 3.0 })
+    let fill = v.style(ui.Style { bg: .Some(ink), radius: 3.0 })
+    let secs = v.style(ui.Style { color: .Some(ink), font: ui.Font { size_pt: 14.0, face: 1 } })
+    v.row("clock", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.row("track", ui.Box { style: track, w: .Fixed { pt: w }, h: .Fixed { pt: 6.0 } }) { mut v =>
+            v.rect("left", ui.Box { style: fill, w: .Fixed { pt: w * capped.to_f32() / 10000.0 }, h: .Fixed { pt: 6.0 } })
+        }
+        v.text_box("secs", "${(capped + 999) / 1000}", .Fixed { pt: 20.0 }, .Hug, secs)
+    }
+}
+
+/// The finished trick as one small pile, where its winner sits.
+priv fn draw_taken(mut v: ui.View<Msg>, m: Model) {
+    v.stack("won", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 57.0 } }) { mut v =>
+        for i in 0..m.table.len() { draw_card(mut v, i, m.table[i].card, CardLook { w: 40.0 }) }
+    }
+}
+
+priv fn takes(m: Model, seat: u8) -> bool {
+    if m.sweep is .Some(w) { w == seat } else { false }
+}
+
 priv fn draw_seat(mut v: ui.View<Msg>, key: str, m: Model, view: rules.PlayerView, seat: u8, k: Look) {
     let s = seat.to_u64()
     let here = if s < m.seats.len() { m.seats[s].connected } else { true }
-    let turn = view.turn == seat && view.status == rules.MatchStatus.Playing
+    let turn = view.turn == seat && view.status == rules.MatchStatus.Playing && m.stage == Stage.Idle
     let name = seat_name(m, seat)
     let cards = num(view.counts, s)
-    let shown = if cards > 8 { 8 } else { cards }
+    // while cards are still on their way from the deck, only those that have arrived sit here
+    let arrived = if m.stage == Stage.Deal {
+        m.dealt_to(seat)
+    } else if m.stage == Stage.Draw && num(m.before_draw, s) < cards {
+        num(m.before_draw, s)
+    } else {
+        cards
+    }
+    let shown = if arrived > 8 { 8 } else { arrived }
     v.col(key, ui.Box { style: if turn { k.seat_on } else { k.seat }, w: .Fixed { pt: 190.0 }, gap: 8.0, align: .Center }) { mut v =>
         line(mut v, "name", if here { name } else { "$name ($T_AWAY)" }, if turn { k.gold } else { k.body })
         v.row("backs", ui.Box { w: .Hug, gap: 3.0, min_h: 58.0 }) { mut v =>
             // slots 100 and up: one per face-down card, grouped by seat
-            for i in 0..shown { draw_back(mut v, i, 40.0, 100 + seat.to_u32() * 16 + i.to_u32()) }
+            for i in 0..shown { draw_back(mut v, i, 40.0, 100 + seat.to_u32() * 16 + i.to_u32(), "back-${seat}-${i}") }
+            // a card this player has just played sets off from here
+            if m.stage == Stage.Land {
+                for i in m.fresh_at..m.table.len() {
+                    if m.table[i].seat == seat { draw_card(mut v, 20 + i, m.table[i].card, CardLook { w: 40.0 }) }
+                }
+            }
+            if takes(m, seat) { draw_taken(mut v, m) }
+        }
+        // the clock's place is always kept, so the seat does not grow when its turn comes
+        v.row("timer", ui.Box { w: .Hug, min_h: 18.0, align: .Center }) { mut v =>
+            if turn { draw_clock(mut v, m.turn_left_ms(), 130.0, k) }
         }
         if !here { v.button_styled("free", T_RELEASE, k.small_button, Msg.Release(seat)) }
     }
@@ -214,51 +263,98 @@ priv fn draw_scores(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Lo
     }
 }
 
-/// The cards in the middle: the trick being played, or the last one until a new card lands.
+/// The deck, left of the trick. Cards that are about to go out sit on it for a moment, so they
+/// can be seen leaving it.
+priv fn draw_deck(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Look) {
+    let w: f32 = 78.0
+    let dealing = m.stage == Stage.Deal
+    let gone = std.u64.saturating_sub(m.now_ms, m.stage_from)
+    let shuffling = dealing && gone < SHUFFLE_MS
+    v.col("deck", ui.Box { w: .Fixed { pt: 104.0 }, align: .Center, gap: 4.0 }) { mut v =>
+        v.stack("cards", ui.Box { w: .Fixed { pt: 104.0 }, h: .Fixed { pt: w * 1.42 + 8.0 } }) { mut v =>
+            if shuffling {
+                // two halves that keep changing sides
+                let swap = (gone / 180) % 2 == 1
+                let near: f32 = if swap { 26.0 } else { 0.0 }
+                v.col_ix(0, ui.Box { pad: ui.Insets { left: near } }) { mut v => draw_back(mut v, 0, w, 0, "riffle-a") }
+                v.col_ix(1, ui.Box { pad: ui.Insets { left: 26.0 - near, top: 8.0 } }) { mut v => draw_back(mut v, 0, w, 0, "riffle-b") }
+            } else {
+                if view.pile > 0 || dealing {
+                    v.col_ix(0, ui.Box { pad: ui.Insets { left: 13.0, top: 4.0 } }) { mut v => draw_back(mut v, 0, w, 900, "") }
+                }
+                v.col_ix(1, ui.Box { pad: ui.Insets { left: 13.0, top: 4.0 } }) { mut v =>
+                    v.stack("leaving", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: w * 1.42 } }) { mut v =>
+                        for seat in 0..4u8 {
+                            let s = seat.to_u64()
+                            let has = num(view.counts, s)
+                            let from = if dealing { m.dealt_to(seat) } else if m.stage == Stage.Draw { num(m.before_draw, s) } else { has }
+                            if seat == m.you { continue }
+                            for i in from..has {
+                                if i < 8 { draw_back(mut v, 10 + s * 8 + i, w, 0, "back-${seat}-${i}") }
+                            }
+                        }
+                        // our own cards leave the deck face down and arrive face up
+                        for i in 0..view.hand.len() {
+                            let card = view.hand[i]
+                            let waiting = if dealing { i >= m.dealt_to(m.you) } else { m.stage == Stage.Draw && !m.held.contains(card) }
+                            if waiting { draw_back(mut v, 50 + i, w, 0, "card-${rules.card_text(card)}") }
+                        }
+                    }
+                }
+            }
+        }
+        line(mut v, "left", if view.pile > 0 { "${view.pile}" } else { " " }, k.dim)
+    }
+}
+
+/// The cards in the middle: one pile per player, in the order they played.
 priv fn draw_trick(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Look) {
-    let last = view.trick.is_empty() && !view.last_trick.is_empty()
     let plays: Vec<rules.Played> = []
-    if last {
-        for p in view.last_trick { plays.push(rules.Played { seat: p.seat, card: p.card }) }
-    } else {
-        for p in view.trick { plays.push(rules.Played { seat: p.seat, card: p.card }) }
+    // a swept trick is drawn where its winner sits, not here
+    if m.sweep.is_none() {
+        for p in m.table { plays.push(rules.Played { seat: p.seat, card: p.card }) }
     }
     // the last card that cuts is the one winning
     let best: u64 = 0
     for i in 0..plays.len() {
         if plays[i].card.rank == plays[0].card.rank || plays[i].card.rank == rules.Rank.Seven { best = i }
     }
+    // a card another player has just played is still at their seat for a moment
+    let landed: Vec<bool> = []
+    for i in 0..plays.len() {
+        landed.push(!(m.stage == Stage.Land && i >= m.fresh_at && plays[i].seat != m.you))
+    }
     let w: f32 = 78.0
-    // one pile per player, in the order they play; each new round lands a little lower on its pile
     let piles = if plays.len() < 4 { plays.len() } else { 4 }
     let rounds = (plays.len() + 3) / 4
     let step: f32 = 34.0
     let tall = w * 1.42 + step * (if rounds > 1 { rounds - 1 } else { 0 }).to_f32()
-    v.col("centre", ui.Box { align: .Center, gap: 8.0, min_h: 176.0, justify: .Center }) { mut v =>
-        if !plays.is_empty() {
-            line(mut v, "cap", if last { T_LAST_TRICK } else { T_ON_TABLE }, k.dim)
-        }
-        v.row("cards", ui.Box { w: .Hug, gap: 14.0, align: .Start }) { mut v =>
-            for pile in 0..piles {
-                v.col_ix(pile, ui.Box { w: .Fixed { pt: w }, align: .Center, gap: 4.0 }) { mut v =>
-                    // a covered card shows only its top strip, so a pile reads like a fanned stack
-                    let strip = v.style(ui.Style { clip_children: true })
-                    v.col("pile", ui.Box { w: .Fixed { pt: w }, min_h: tall }) { mut v =>
-                        for round in 0..rounds {
-                            let i = round * 4 + pile
-                            if i < plays.len() {
-                                let look = CardLook { w, ring: i == best, dim: last }
-                                if i + 4 < plays.len() {
-                                    v.col_ix(round, ui.Box { style: strip, w: .Fixed { pt: w }, h: .Fixed { pt: step } }) { mut v =>
-                                        draw_card(mut v, 0, plays[i].card, look)
+    v.col("centre", ui.Box { w: .Hug, align: .Center, gap: 8.0, min_h: 176.0, justify: .Center }) { mut v =>
+        v.row("board", ui.Box { w: .Hug, gap: 18.0, align: .Start }) { mut v =>
+            draw_deck(mut v, m, view, k)
+            // a fixed width, so a pile never shifts when the next card lands
+            v.row("cards", ui.Box { w: .Fixed { pt: 4.0 * w + 3.0 * 14.0 }, gap: 14.0, align: .Start, min_h: w * 1.42 + 24.0 }) { mut v =>
+                for pile in 0..piles {
+                    v.col_ix(pile, ui.Box { w: .Fixed { pt: w }, align: .Center, gap: 4.0 }) { mut v =>
+                        // a covered card shows only its top strip, so a pile reads like a fanned stack
+                        let strip = v.style(ui.Style { clip_children: true })
+                        v.col("pile", ui.Box { w: .Fixed { pt: w }, min_h: tall }) { mut v =>
+                            for round in 0..rounds {
+                                let i = round * 4 + pile
+                                if i < plays.len() && landed[i] {
+                                    let look = CardLook { w, ring: i == best }
+                                    if i + 4 < plays.len() && landed[i + 4] {
+                                        v.col_ix(round, ui.Box { style: strip, w: .Fixed { pt: w }, h: .Fixed { pt: step } }) { mut v =>
+                                            draw_card(mut v, 0, plays[i].card, look)
+                                        }
+                                    } else {
+                                        draw_card(mut v, round, plays[i].card, look)
                                     }
-                                } else {
-                                    draw_card(mut v, round, plays[i].card, look)
                                 }
                             }
                         }
+                        line(mut v, "who", seat_name(m, plays[pile].seat), k.dim)
                     }
-                    line(mut v, "who", seat_name(m, plays[pile].seat), k.dim)
                 }
             }
         }
@@ -269,8 +365,14 @@ priv fn draw_trick(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Loo
 priv fn draw_status(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Look) {
     let us = rules.team_of(m.you).to_u64()
     let them = 1 - us
-    v.col("status", ui.Box { gap: 10.0, align: .Center, justify: .Center, min_h: 84.0 }) { mut v =>
-        if view.status is .Won(team) {
+    v.col("status", ui.Box { gap: 10.0, align: .Center, justify: .Center, min_h: 96.0 }) { mut v =>
+        if m.stage == Stage.Deal {
+            line(mut v, "say", T_DEALING, k.body)
+        } else if m.taker is .Some(winner) {
+            // the trick is over: say who takes it while the cards go to them
+            line(mut v, "say", if winner == m.you { T_YOU_TAKE } else { "${seat_name(m, winner)} $T_TAKES" }, k.big)
+            if takes(m, m.you) { draw_taken(mut v, m) }
+        } else if view.status is .Won(team) {
             line(mut v, "say", if team.to_u64() == us { T_YOU_WON } else { T_THEY_WON }, k.big)
             line(mut v, "final", "${num(view.scores, us)} : ${num(view.scores, them)}", k.gold)
             v.button_styled("again", T_PLAY_AGAIN, k.button, Msg.PlayAgain)
@@ -279,9 +381,11 @@ priv fn draw_status(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Lo
             v.button_styled("next", T_NEXT_HAND, k.button, Msg.NextHand)
         } else if view.turn == m.you && view.phase == rules.Phase.LeaderChoice {
             line(mut v, "say", T_CHOICE, k.big)
+            draw_clock(mut v, m.turn_left_ms(), 220.0, k)
             v.button_styled("end", T_END_TRICK, k.button, Msg.EndTrick)
         } else if view.turn == m.you {
-            line(mut v, "say", T_YOUR_TURN, k.big)
+            line(mut v, "say", T_YOUR_TURN, k.gold_big)
+            draw_clock(mut v, m.turn_left_ms(), 220.0, k)
         } else {
             line(mut v, "say", "Waiting for ${seat_name(m, view.turn)}", k.body)
         }
@@ -289,7 +393,9 @@ priv fn draw_status(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Lo
 }
 
 priv fn draw_game(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>) {
-    let mine = view.turn == m.you && view.status == rules.MatchStatus.Playing
+    // while a finished trick is still being shown, the view on screen is not one to act on
+    let live = m.after.is_empty() && m.stage != Stage.Deal
+    let mine = live && view.turn == m.you && view.status == rules.MatchStatus.Playing
     v.row("top", ui.Box { justify: .SpaceBetween, align: .Start }) { mut v =>
         draw_scores(mut v, m, view, k)
         draw_seat(mut v, "partner", m, view, seat_at(m.you, 2), k)
@@ -307,6 +413,9 @@ priv fn draw_game(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>
     v.row("hand", ui.Box { w: .Hug, gap: 14.0, min_h: 150.0 }) { mut v =>
         for i in 0..view.hand.len() {
             let card = view.hand[i]
+            // cards still on their way from the deck are drawn there, not here
+            if m.stage == Stage.Deal && i >= m.dealt_to(m.you) { continue }
+            if m.stage == Stage.Draw && !m.held.contains(card) { continue }
             let legal = mine && view.legal.contains(card)
             draw_card(mut v, i, card, CardLook { w: 104.0, playable: legal, dim: mine && !legal })
         }

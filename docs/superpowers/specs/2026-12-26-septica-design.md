@@ -37,6 +37,32 @@ How these are met **(my calls, to be confirmed before plans 2 and 3)**:
   between a simpler look in Blood and a plain web page for the table.
 - This replaces "chat" in the non-goals: text chat stays out, video is in.
 
+## Additions from the owner, 2026-12-27
+
+- **Animations.** **(decided)** The deck is shuffled and the cards are dealt
+  out one at a time. A played card moves from the player to the table, so
+  everyone sees that the turn has ended. A finished trick moves to the
+  player who won it, which also shows who leads next.
+- **A marker for whose turn it is, and a clock.** **(decided)** Ten seconds
+  per turn at most.
+
+How these are met **(my calls)**:
+
+- The server keeps the clock, so it holds for everyone and cannot be
+  stopped from a browser. A seat that runs out of time has a card played
+  for it by the same logic the computer players use; a leader who is
+  choosing whether to go on has the trick ended. The clock gets extra time
+  after a deal (3.2 s) and after a trick (1.9 s) so the animations are not
+  taken out of anyone's ten seconds. It stands still while nobody is
+  connected. A player who is away is played for in the same way, so one
+  closed laptop no longer stops the table.
+- The animations are the table's own: it shows each server message in
+  steps (card at the seat, card on the table, trick held, trick to the
+  winner, new cards from the deck) and makes later messages wait until the
+  step before has been seen. The moves use Blood's shared-element motion.
+- "Last trick" is no longer shown on the table; the trick going to its
+  winner replaces it.
+
 ## Intent
 
 Build something fun with the Blood language: an online table where four

@@ -1,0 +1,174 @@
+namespace table
+
+priv fn show(mut m: Model, game: rules.Match, you: u8) {
+    let view = rules.view_for(game, you)
+    view.turn_left_ms = 10000
+    m.on_server(rules.encode_server(.Game { you, seats: four("Ana"), view }))
+}
+
+/// Lets the table finish whatever it is showing.
+priv fn rest(mut m: Model) {
+    for _ in 0..400u64 {
+        if m.idle() { break }
+        m.tick(m.now_ms + 100)
+    }
+}
+
+/// One move by whoever is to play. Returns true when it ended the trick.
+priv fn step(mut game: rules.Match) -> bool {
+    let h = game.hand()
+    let before = h.won_count(0) + h.won_count(1)
+    let seat = h.turn()
+    let moved: Result<(), rules.MoveError> = if h.phase() == rules.Phase.LeaderChoice {
+        try game.end_trick(seat)
+    } else {
+        try game.play(seat, h.legal_cards(seat)[0])
+    }
+    assert moved.is_ok()
+    let now = game.hand()
+    now.won_count(0) + now.won_count(1) != before
+}
+
+test "a new hand is shuffled and dealt one card at a time" {
+    let game = rules.Match.start(5, 1)?
+    let m = Model {}
+    m.tick(1000)
+    show(mut m, game, 0)
+    assert m.stage == .Deal && m.dealt() == 0 && m.turn_left_ms() == 0
+    m.tick(1000 + SHUFFLE_MS + DEAL_STEP_MS * 5)
+    assert m.dealt() == 5
+    // the leader, seat 1, gets the first card: two for them, one each for the rest
+    assert m.dealt_to(1) == 2 && m.dealt_to(2) == 1 && m.dealt_to(0) == 1
+    rest(mut m)
+    assert m.stage == .Idle && m.dealt() == 16 && m.dealt_to(3) == 4
+}
+
+test "another player's card starts at their seat, then lands on the table" {
+    let game = rules.Match.start(5, 1)?
+    let m = Model {}
+    m.tick(1000)
+    show(mut m, game, 0)
+    rest(mut m)
+    let _ = step(mut game)
+    show(mut m, game, 0)
+    assert m.table.len() == 1 && m.at_seats() == 1 && !m.idle()
+    m.tick(m.now_ms + 100)
+    assert m.at_seats() == 0
+    rest(mut m)
+    assert m.idle() && m.table.len() == 1
+}
+
+test "your own card goes straight from your hand to the table" {
+    let game = rules.Match.start(5, 0)?
+    let m = Model {}
+    m.tick(1000)
+    show(mut m, game, 0)
+    rest(mut m)
+    let _ = step(mut game)
+    show(mut m, game, 0)
+    assert m.table.len() == 1 && m.at_seats() == 0
+}
+
+test "a finished trick stays, goes to the winner, then the new cards are drawn" {
+    let game = rules.Match.start(5, 1)?
+    let m = Model {}
+    m.tick(1000)
+    show(mut m, game, 0)
+    rest(mut m)
+    let moves: u64 = 0
+    loop {
+        moves += 1
+        assert moves < 40
+        let ended = step(mut game)
+        show(mut m, game, 0)
+        if ended { break }
+        rest(mut m)
+    }
+    let winner = game.hand().last_winner()
+    // the whole trick is still on the table and nobody has drawn yet
+    assert m.table.len() >= 4 && m.sweep.is_none() && m.view[0].pile == 16
+    let seen_sweep = false
+    let seen_draw = false
+    for _ in 0..100u64 {
+        if m.idle() { break }
+        m.tick(m.now_ms + 100)
+        if m.stage == .Sweep {
+            seen_sweep = true
+            assert m.sweep == winner && m.table.len() >= 4
+        }
+        if m.stage == .Draw {
+            seen_draw = true
+            assert m.table.is_empty() && m.sweep.is_none()
+        }
+    }
+    assert seen_sweep && seen_draw && m.idle()
+    assert m.view[0].pile == 12 && m.view[0].hand.len() == 4 && m.table.is_empty()
+}
+
+test "messages that arrive while the table is moving wait their turn" {
+    let game = rules.Match.start(5, 1)?
+    let m = Model {}
+    m.tick(1000)
+    show(mut m, game, 0)
+    rest(mut m)
+    let _ = step(mut game)
+    show(mut m, game, 0)
+    let _ = step(mut game)
+    show(mut m, game, 0)
+    assert m.table.len() == 1
+    rest(mut m)
+    assert m.table.len() == 2
+}
+
+test "the turn clock counts down once the table is still" {
+    let game = rules.Match.start(5, 1)?
+    let m = Model {}
+    m.tick(1000)
+    show(mut m, game, 0)
+    rest(mut m)
+    let _ = step(mut game)
+    m.tick(50000)
+    show(mut m, game, 0)
+    rest(mut m)
+    assert m.turn_left_ms() > 9000 && m.turn_left_ms() <= 10000
+    m.tick(53000)
+    assert m.turn_left_ms() == 7000
+    m.tick(99000)
+    assert m.turn_left_ms() == 0
+}
+
+test "the page clock arrives as a line, and nonsense is ignored" {
+    let m = Model {}
+    m.on_host("t5000")
+    assert m.now_ms == 5000
+    m.on_host("tsoon")
+    m.on_host("t4000")
+    assert m.now_ms == 5000
+}
+
+test "the table draws at every step of a deal and a trick" {
+    for you in 0..4u8 {
+        let m = Model {}
+        let g = rules.Match.start(5, 1)?
+        m.tick(1000)
+        show(mut m, g, you)
+        let dealt = false
+        let swept = false
+        let drew = false
+        for n in 0..300u64 {
+            assert drawn(m) > 10
+            if m.stage == .Deal { dealt = true }
+            if m.stage == .Sweep { swept = true }
+            if m.stage == .Draw { drew = true }
+            if m.idle() {
+                if swept { break }
+                let _ = step(mut g)
+                show(mut m, g, you)
+            } else {
+                m.tick(m.now_ms + 100)
+            }
+            assert n < 299
+        }
+        assert dealt && swept && drew
+    }
+}

@@ -145,7 +145,9 @@ pub fn net_in(handle: u64, bytes: [u8]) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
     s.model.on_host(std.text.from_utf8_lossy(bytes))
-    // the screen only redraws when it believes the model changed; a line from outside is such a change
+    // the screen only redraws when it believes the model changed; a line from outside is such a
+    // change, except a clock tick that moved nothing
+    if !s.model.take_dirty() { return true }
     s.surface.win.pending = s.surface.win.pending.join(ui.engine.FrameKind.Rebuild { cause: .Msg })
     true
 }

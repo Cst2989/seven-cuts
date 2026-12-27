@@ -27,6 +27,8 @@ pub struct PlayerView {
     /// Points each team has from finished hands.
     pub scores: Vec<u64>
     pub status: MatchStatus
+    /// Time the seat to move has left, in milliseconds. The server fills it in; 0 means no clock.
+    pub turn_left_ms: u64 = 0
 }
 
 /// What a browser sends.

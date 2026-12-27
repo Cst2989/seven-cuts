@@ -39,6 +39,31 @@ pub struct Model {
     /// One line shown at the bottom: a refusal, or connection trouble.
     pub notice: str = ""
     pub online: bool = false
+    /// The page's clock, in milliseconds. Animations and the turn clock run on it.
+    pub now_ms: u64 = 0
+    pub stage: Stage = .Idle
+    pub stage_from: u64 = 0
+    pub stage_end: u64 = 0
+    /// The cards in the middle of the table right now.
+    pub table: Vec<rules.Played> = []
+    /// Table cards from this index on have just been played.
+    pub fresh_at: u64 = 0
+    /// The table's cards are drawn at this seat: the winner is taking them.
+    pub sweep: Option<u8> = .None
+    /// Who won the trick being shown, from the moment it ends.
+    pub taker: Option<u8> = .None
+    /// Game messages that came while the table was moving.
+    pub waiting: Vec<Arrived> = []
+    /// The view to show once the finished trick has been swept. Empty or one.
+    pub after: Vec<Arrived> = []
+    /// While new cards are drawn: how many each seat held before, and our own hand before.
+    pub before_draw: Vec<u64> = []
+    pub held: Vec<rules.Card> = []
+    pub turn_ends_ms: u64 = 0
+    /// The server is timing the seat to move.
+    pub clocked: bool = false
+    /// The screen needs drawing again.
+    pub dirty: bool = true
     /// Lines for the page script: `s` + JSON goes to the server, `c` copies the invite link, `n` opens a new table.
     priv out: Vec<str> = []
 }
@@ -92,11 +117,10 @@ pub fn Model.on_server(mut m: Model, text: str) {
             m.notice = ""
         }
         .Game { you, seats, view } => {
-            m.you = you % 4
-            m.seats = seats
-            m.view = [view]
+            m.waiting.push(Arrived { you, seats, view, at_ms: m.now_ms })
             m.screen = .Game
             m.notice = ""
+            m.advance()
         }
         .Refused(reason) => {
             // two players pressed the same button; the other press already did the job
@@ -104,17 +128,20 @@ pub fn Model.on_server(mut m: Model, text: str) {
             if reason == "no such table" {
                 m.screen = .Gone
                 m.token = ""
+                m.still()
             } else if m.screen == Screen.Game && (reason == "table is full" || reason == "join first") {
                 // our seat was released and taken: what is on screen is no longer ours
                 m.screen = .Start
                 m.token = ""
                 m.view = []
+                m.still()
             }
             m.notice = reason
         }
         .Replaced => {
             m.screen = .Gone
             m.notice = "this table is open in another tab"
+            m.still()
         }
     }
 }
@@ -178,8 +205,16 @@ priv struct Session {
 }
 
 /// One line from the page script. The first letter says what it is:
-/// `m` a server message, `o` socket open, `x` socket closed, `i` the saved session, `u` server unreachable.
+/// `m` a server message, `o` socket open, `x` socket closed, `i` the saved session, `u` server unreachable,
+/// `t` the page's clock in milliseconds.
 pub fn Model.on_host(mut m: Model, text: str) {
+    if text.starts_with("t") {
+        let rest: view str = text[1..]
+        let ms: Option<u64> = try std.num.parse_u64(rest)
+        if ms is .Some(now) { m.tick(now) }
+        return
+    }
+    m.dirty = true
     if text.starts_with("m") {
         let rest: view str = text[1..]
         m.on_server(rest)

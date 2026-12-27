@@ -1,6 +1,6 @@
 // Owns the connection to the server. The Blood screen owns everything the player sees.
 // Lines to the screen start with a letter: m = server message, o = socket open, x = socket closed,
-// i = saved session, u = server unreachable. Lines from the screen: s = send to server,
+// i = saved session, u = server unreachable, t = the time in milliseconds. Lines from the screen: s = send to server,
 // c = copy the invite link, n = open a new table.
 const link = location.pathname.match(/^\/t\/([A-Za-z0-9]{4,8})\/?$/)
 let code = link ? link[1].toUpperCase() : ''
@@ -70,6 +70,8 @@ function connect() {
       if (msg?.Refused?.reason === 'no such table' && code) sessionStorage.removeItem(slot(code))
       if (msg === 'Replaced') replaced = true
     } catch {}
+    // the time first, so what the message starts is timed from now
+    push('t' + Date.now())
     push('m' + ev.data)
   }
   ws.onclose = () => {
@@ -113,4 +115,6 @@ const wait = setInterval(() => {
   // after every redraw, collect what the screen wants sent; not during it, so the frame is finished first
   surface.onStep = frame => { placeArt(frame); queueMicrotask(drain) }
   connect()
+  // the screen's clock: animations and the turn timer run on these ticks
+  setInterval(() => push('t' + Date.now()), 100)
 }, 30)

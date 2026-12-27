@@ -40,6 +40,14 @@ pub struct Room {
     /// Empty before the fourth player joins, then exactly one match.
     priv game: Vec<rules.Match>
     priv last_active_ms: u64
+    /// When the seat to move runs out of time. 0 while no clock runs.
+    priv deadline_ms: u64 = 0
+    /// Earliest moment a computer player may move.
+    priv bot_at_ms: u64 = 0
+    /// The latest time this table has been told.
+    priv now_ms: u64 = 0
+    /// Nobody was connected when the clock last looked, so it stood still.
+    priv stalled: bool = false
 }
 
 pub fn Room.new(code: str, now_ms: u64) -> Room {
@@ -107,7 +115,9 @@ pub fn Room.resend(r: Room, mut out: Outbox) {
             out.say(conn, .Lobby { code: r.code.clone(), players: r.seats() })
         } else {
             let you = i.to_u8()
-            out.say(conn, .Game { you, seats: r.seats(), view: rules.view_for(r.game[0], you) })
+            let view = rules.view_for(r.game[0], you)
+            if r.deadline_ms > r.now_ms { view.turn_left_ms = r.deadline_ms - r.now_ms }
+            out.say(conn, .Game { you, seats: r.seats(), view })
         }
     }
 }
@@ -136,12 +146,16 @@ priv fn Room.deal_in(mut r: Room, seed: u64) -> bool {
     let .Ok(m) = started else { return false }
     r.players = seated
     r.game = [m]
+    // every path here has just stamped last_active_ms with the current time
+    r.deadline_ms = 0
+    r.arm(r.last_active_ms, (0, 0))
     true
 }
 
 /// A browser asks for a place. `token` is what it remembered, `new_token` is what to give a newcomer.
 pub fn Room.join(mut r: Room, conn: u64, name: str, token: str, new_token: str, seed: u64, now_ms: u64, mut out: Outbox) {
     r.last_active_ms = now_ms
+    r.now_ms = now_ms
     if r.seat_of(conn).is_some() {
         out.refuse(conn, "already joined")
         return
@@ -190,6 +204,69 @@ pub fn Room.join(mut r: Room, conn: u64, name: str, token: str, new_token: str, 
     r.resend(mut out)
 }
 
+/// How long a seat has to move.
+pub const TURN_MS: u64 = 10000
+/// Extra time after a deal, while the table shows the shuffle and the cards going out.
+pub const DEAL_SHOW_MS: u64 = 3200
+/// Extra time after a trick, while the table shows the cards going to the winner.
+pub const TRICK_SHOW_MS: u64 = 1900
+
+/// Cards taken so far plus hands dealt: changes exactly when a trick ends or a hand is dealt.
+priv fn Room.progress(r: Room) -> (u64, u64) {
+    if r.game.is_empty() { return (0, 0) }
+    let h = r.game[0].hand()
+    (h.won_count(0) + h.won_count(1), r.game[0].hands_played())
+}
+
+/// Starts the clock for the seat to move. `before` is `progress()` from before the move, so the
+/// table gets extra time to show a finished trick or a new deal.
+priv fn Room.arm(mut r: Room, now_ms: u64, before: (u64, u64)) {
+    r.now_ms = now_ms
+    r.stalled = false
+    if r.game.is_empty() || r.game[0].status() != rules.MatchStatus.Playing {
+        r.deadline_ms = 0
+        return
+    }
+    let after = r.progress()
+    let h = r.game[0].hand()
+    let fresh_deal = after.0 == 0 && h.trick().is_empty() && (before.0 != 0 || before.1 != after.1 || r.deadline_ms == 0)
+    let show = if fresh_deal { DEAL_SHOW_MS } else if after.0 != before.0 { TRICK_SHOW_MS } else { 0 }
+    r.deadline_ms = now_ms + show + TURN_MS
+    r.bot_at_ms = now_ms + show + BOT_PAUSE_MS
+}
+
+/// Plays for a seat that has run out of time: a sensible card, or ending the trick.
+pub fn Room.clock_step(mut r: Room, now_ms: u64, mut out: Outbox) {
+    if r.game.is_empty() || r.deadline_ms == 0 { return }
+    if r.game[0].status() != rules.MatchStatus.Playing { return }
+    if r.connected_count() == 0 {
+        // nobody is watching: the clock stands still
+        r.stalled = true
+        return
+    }
+    if r.stalled {
+        r.arm(now_ms, r.progress())
+        r.resend(mut out)
+        return
+    }
+    if now_ms < r.deadline_ms { return }
+    let before = r.progress()
+    let seat = r.game[0].hand().turn()
+    let done: Result<(), rules.MoveError> = match choose(r.game[0].hand(), seat) {
+        .Play(card) => try r.game[0].play(seat, card)
+        .End => try r.game[0].end_trick(seat)
+    }
+    if done.is_err() {
+        if (try r.game[0].end_trick(seat)).is_err() {
+            // nothing this seat can do: stop the clock instead of spinning
+            r.deadline_ms = 0
+            return
+        }
+    }
+    r.arm(now_ms, before)
+    r.resend(mut out)
+}
+
 /// A seated browser acts. Anything out of place is refused to the sender only.
 pub fn Room.handle(mut r: Room, conn: u64, msg: rules.ClientMsg, seed: u64, now_ms: u64, mut out: Outbox) {
     r.last_active_ms = now_ms
@@ -206,6 +283,8 @@ pub fn Room.handle(mut r: Room, conn: u64, msg: rules.ClientMsg, seed: u64, now_
         return
     }
     let seat = seat_ix.to_u8()
+    let before = r.progress()
+    r.now_ms = now_ms
     let done: Result<(), rules.MoveError> = match msg {
         .Play(card) => try r.game[0].play(seat, card)
         .EndTrick => try r.game[0].end_trick(seat)
@@ -226,7 +305,12 @@ pub fn Room.handle(mut r: Room, conn: u64, msg: rules.ClientMsg, seed: u64, now_
         .Create(_) | .Solo(_) | .Join { .. } => .Err(rules.MoveError.WrongPhase)
     }
     match done {
-        .Ok(_) => r.resend(mut out)
+        .Ok(_) => {
+            // a released seat changes nothing in the game, so the clock keeps running
+            // and a fresh match armed its own clock when it dealt
+            if !(msg is .Release(_) | .PlayAgain) { r.arm(now_ms, before) }
+            r.resend(mut out)
+        }
         .Err(e) => out.refuse(conn, reason_for(e))
     }
 }
@@ -235,6 +319,7 @@ pub fn Room.handle(mut r: Room, conn: u64, msg: rules.ClientMsg, seed: u64, now_
 pub fn Room.drop_conn(mut r: Room, conn: u64, now_ms: u64, mut out: Outbox) {
     let .Some(ix) = r.seat_of(conn) else { return }
     r.last_active_ms = now_ms
+    r.now_ms = now_ms
     if r.game.is_empty() {
         let kept: Vec<Player> = []
         for i in 0..r.players.len() {
@@ -271,8 +356,9 @@ pub fn Room.bot_step(mut r: Room, now_ms: u64, mut out: Outbox) {
     let seat = r.game[0].hand().turn()
     let s = seat.to_u64()
     if s >= r.players.len() || !r.players[s].bot { return }
-    if now_ms <= r.last_active_ms || now_ms - r.last_active_ms < BOT_PAUSE_MS { return }
+    if now_ms < r.bot_at_ms { return }
     r.last_active_ms = now_ms
+    let before = r.progress()
     let done: Result<(), rules.MoveError> = match choose(r.game[0].hand(), seat) {
         .Play(card) => try r.game[0].play(seat, card)
         .End => try r.game[0].end_trick(seat)
@@ -281,5 +367,6 @@ pub fn Room.bot_step(mut r: Room, now_ms: u64, mut out: Outbox) {
     if done.is_err() {
         if (try r.game[0].end_trick(seat)).is_err() { return }
     }
+    r.arm(now_ms, before)
     r.resend(mut out)
 }
