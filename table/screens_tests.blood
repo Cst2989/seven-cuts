@@ -11,6 +11,13 @@ priv fn drawn(m: Model) -> u64 {
     v.node_count()
 }
 
+/// The same, on a screen of the given size. 390 by 740 is a phone held upright.
+priv fn drawn_at(m: Model, w: f32, h: f32) -> u64 {
+    let v: ui.View<Msg> = ui.View.empty(w, h)
+    draw(m, mut v)
+    v.node_count()
+}
+
 priv fn game_model(you: u8, game: rules.Match, name: str) -> Model {
     let m = Model {}
     m.on_server(rules.encode_server(.Game { you, seats: four(name), view: rules.view_for(game, you) }))
@@ -39,6 +46,7 @@ test "the table draws at every stage of a match, for every seat" {
     for _ in 0..600u64 {
         for you in 0..4u8 {
             assert drawn(game_model(you, game, "ȘȚăâîȘȚăâîȘȚăâîȘȚăâî")) > 10
+            assert drawn_at(game_model(you, game, "ȘȚăâîȘȚăâîȘȚăâîȘȚăâî"), 390.0, 740.0) > 10
         }
         if game.status() is .Won(_) {
             stages.insert("won")
@@ -112,4 +120,38 @@ test "the lobby shows the invite link, and a toast once it is copied" {
     assert drawn(m) > plain
     m.on_host("t3000")
     assert drawn(m) == plain
+}
+
+test "phones and small tablets get the narrow layout" {
+    assert is_phone(320.0) && is_phone(390.0) && is_phone(999.0)
+    assert !is_phone(1000.0) && !is_phone(1240.0)
+}
+
+test "every screen draws on a phone" {
+    let m = Model {}
+    assert drawn_at(m, 390.0, 740.0) > 3
+    m.apply(.ShowHelp)
+    assert drawn_at(m, 390.0, 740.0) > 40
+    m.apply(.HideHelp)
+    m.on_server(rules.encode_server(.Lobby { code: "ABC234", players: four("Ștefan") }))
+    m.on_host("y")
+    assert drawn_at(m, 390.0, 740.0) > 8
+    // the smallest phones still draw
+    assert drawn_at(m, 320.0, 560.0) > 8
+    m.on_server(rules.encode_server(.Refused("no such table")))
+    assert drawn_at(m, 390.0, 740.0) > 3
+}
+
+test "the phone table has chat and flying reactions too" {
+    let game = rules.Match.start(3, 0)?
+    let m = game_model(0, game, "Ion")
+    let plain = drawn_at(m, 390.0, 740.0)
+    assert plain != drawn(m)
+    m.on_server(rules.encode_server(.Chatted { seat: 1, text: "un mesaj destul de lung ca sa treaca pe mai multe randuri in panou" }))
+    let talked = drawn_at(m, 390.0, 740.0)
+    assert talked > plain
+    m.on_server(rules.encode_server(.Said { seat: 2, what: 3 }))
+    assert drawn_at(m, 390.0, 740.0) > talked
+    for i in 0..40u64 { m.on_server(rules.encode_server(.Chatted { seat: 2, text: "linia $i" })) }
+    assert drawn_at(m, 320.0, 560.0) > 10
 }

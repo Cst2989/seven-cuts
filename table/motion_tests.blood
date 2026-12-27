@@ -157,6 +157,7 @@ test "the table draws at every step of a deal and a trick" {
         let drew = false
         for n in 0..300u64 {
             assert drawn(m) > 10
+            assert drawn_at(m, 390.0, 740.0) > 10
             if m.stage == .Deal { dealt = true }
             if m.stage == .Sweep { swept = true }
             if m.stage == .Draw { drew = true }

@@ -1,8 +1,7 @@
 /// The four screens: start, lobby, the table, and "this table is gone".
 namespace table
 
-/// Styles shared by every screen, made once per frame.
-@derive(Copy)
+/// Styles and sizes shared by every screen, made once per frame.
 priv struct Look {
     felt: ui.StyleId
     title: ui.StyleId
@@ -20,9 +19,33 @@ priv struct Look {
     panel: ui.StyleId
     seat: ui.StyleId
     seat_on: ui.StyleId
+    /// A narrow screen: everything is stacked in one column and drawn smaller.
+    phone: bool
+    /// The width inside the felt, in points.
+    inner: f32
+    seat_w: f32
+    /// Face-down cards at a seat.
+    back_w: f32
+    /// Cards in the middle of the table, and the deck.
+    card_w: f32
+    /// How much of a covered card shows in a pile.
+    step: f32
+    /// Cards in your hand.
+    hand_w: f32
+    /// The space between piles, and between cards in your hand.
+    gap: f32
 }
 
+/// Screens narrower than this get the one-column layout: phones, and tablets held upright.
+pub fn is_phone(width: f32) -> bool { width < 1000.0 }
+
+priv fn least(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+
 priv fn look(mut v: ui.View<Msg>) -> Look {
+    let phone = is_phone(v.width())
+    // a phone's felt is at most 520 wide, with a thin rim
+    let inner: f32 = if phone { least(v.width(), 520.0) - 28.0 } else { v.width() - 56.0 }
+    let gap: f32 = if phone { 8.0 } else { 14.0 }
     // the logo's colours: cream paper, knife-handle red, near-black green
     let cream = ui.Color.srgb(242, 237, 225, 1.0)
     let gold = ui.Color.srgb(244, 196, 78, 1.0)
@@ -37,23 +60,23 @@ priv fn look(mut v: ui.View<Msg>) -> Look {
                 vertical: true
                 rim_alpha: 0.35
             })
-            radius: 28.0
-            border_w: 6.0
+            radius: if phone { 18.0 } else { 28.0 }
+            border_w: if phone { 4.0 } else { 6.0 }
             border: .Some(dark)
-            pad: ui.Insets.all(22.0)
+            pad: ui.Insets.all(if phone { 10.0 } else { 22.0 })
             shadow_blur: 30.0
             shadow_dy: 12.0
             shadow_alpha: 0.6
         })
-        title: v.style(ui.Style { color: .Some(cream), text_align: .Some(.Center), font: ui.Font { size_pt: 46.0, face: 1 } })
-        big: v.style(ui.Style { color: .Some(cream), text_align: .Some(.Center), font: ui.Font { size_pt: 22.0 } })
-        body: v.style(ui.Style { color: .Some(cream), text_align: .Some(.Center), font: ui.Font { size_pt: 15.0 } })
-        dim: v.style(ui.Style { color: .Some(ui.Color.srgb(170, 196, 178, 1.0)), text_align: .Some(.Center), font: ui.Font { size_pt: 13.0 } })
-        left_big: v.style(ui.Style { color: .Some(cream), font: ui.Font { size_pt: 22.0 } })
-        left_body: v.style(ui.Style { color: .Some(cream), font: ui.Font { size_pt: 15.0 } })
-        left_dim: v.style(ui.Style { color: .Some(ui.Color.srgb(170, 196, 178, 1.0)), font: ui.Font { size_pt: 13.0 } })
-        gold: v.style(ui.Style { color: .Some(gold), text_align: .Some(.Center), font: ui.Font { size_pt: 15.0 } })
-        gold_big: v.style(ui.Style { color: .Some(gold), text_align: .Some(.Center), font: ui.Font { size_pt: 24.0, face: 1 } })
+        title: v.style(ui.Style { color: .Some(cream), text_align: .Some(.Center), font: ui.Font { size_pt: if phone { 34.0 } else { 46.0 }, face: 1 } })
+        big: v.style(ui.Style { color: .Some(cream), text_align: .Some(.Center), font: ui.Font { size_pt: if phone { 17.0 } else { 22.0 } } })
+        body: v.style(ui.Style { color: .Some(cream), text_align: .Some(.Center), font: ui.Font { size_pt: if phone { 13.0 } else { 15.0 } } })
+        dim: v.style(ui.Style { color: .Some(ui.Color.srgb(170, 196, 178, 1.0)), text_align: .Some(.Center), font: ui.Font { size_pt: if phone { 11.0 } else { 13.0 } } })
+        left_big: v.style(ui.Style { color: .Some(cream), font: ui.Font { size_pt: if phone { 15.0 } else { 22.0 } } })
+        left_body: v.style(ui.Style { color: .Some(cream), font: ui.Font { size_pt: if phone { 13.0 } else { 15.0 } } })
+        left_dim: v.style(ui.Style { color: .Some(ui.Color.srgb(170, 196, 178, 1.0)), font: ui.Font { size_pt: if phone { 11.0 } else { 13.0 } } })
+        gold: v.style(ui.Style { color: .Some(gold), text_align: .Some(.Center), font: ui.Font { size_pt: if phone { 13.0 } else { 15.0 } } })
+        gold_big: v.style(ui.Style { color: .Some(gold), text_align: .Some(.Center), font: ui.Font { size_pt: if phone { 19.0 } else { 24.0 }, face: 1 } })
         warn: v.style(ui.Style { color: .Some(ui.Color.srgb(255, 190, 170, 1.0)), text_align: .Some(.Center), font: ui.Font { size_pt: 14.0 } })
         button: v.style(ui.Style {
             bg: .Some(red)
@@ -73,18 +96,28 @@ priv fn look(mut v: ui.View<Msg>) -> Look {
             border_w: 1.0
             border: .Some(ui.Color.srgb(236, 226, 196, 0.5))
             radius: 9.0
-            pad: ui.Insets.xy(12.0, 6.0)
-            font: ui.Font { size_pt: 12.0 }
+            pad: if phone { ui.Insets.xy(9.0, 5.0) } else { ui.Insets.xy(12.0, 6.0) }
+            font: ui.Font { size_pt: if phone { 11.0 } else { 12.0 } }
         })
-        panel: v.style(ui.Style { bg: .Some(shade), radius: 14.0, pad: ui.Insets.xy(16.0, 12.0) })
-        seat: v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.16)), radius: 14.0, pad: ui.Insets.xy(14.0, 10.0) })
+        panel: v.style(ui.Style { bg: .Some(shade), radius: 14.0, pad: if phone { ui.Insets.xy(10.0, 7.0) } else { ui.Insets.xy(16.0, 12.0) } })
+        seat: v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.16)), radius: if phone { 10.0 } else { 14.0 }, pad: if phone { ui.Insets.xy(6.0, 6.0) } else { ui.Insets.xy(14.0, 10.0) } })
         seat_on: v.style(ui.Style {
             bg: .Some(ui.Color.srgb(0, 0, 0, 0.3))
             border_w: 2.0
             border: .Some(gold)
-            radius: 14.0
-            pad: ui.Insets.xy(14.0, 10.0)
+            radius: if phone { 10.0 } else { 14.0 }
+            pad: if phone { ui.Insets.xy(6.0, 6.0) } else { ui.Insets.xy(14.0, 10.0) }
         })
+        phone
+        inner
+        seat_w: if phone { (inner - 12.0) / 3.0 } else { 190.0 }
+        // four face-down cards must fit inside a seat, however narrow the phone
+        back_w: if phone { least(20.0, ((inner - 12.0) / 3.0 - 18.0) / 4.0) } else { 40.0 }
+        // on a phone the deck and four piles together fill the width
+        card_w: if phone { least((inner - 26.0 - 8.0 - 3.0 * gap) / 5.0, 78.0) } else { 78.0 }
+        step: if phone { 26.0 } else { 34.0 }
+        hand_w: if phone { least((inner - 3.0 * gap) / 4.0, 100.0) } else { 104.0 }
+        gap
     }
 }
 
@@ -105,15 +138,19 @@ priv fn notice(m: Model, k: Look, mut v: ui.View<Msg>) {
 }
 
 /// The logo, large, for the screens that are not the table.
-priv fn draw_logo(mut v: ui.View<Msg>) {
-    v.surface("logo", 1000, .Fixed { pt: 144.0 }, .Fixed { pt: 180.0 })
+priv fn draw_logo(mut v: ui.View<Msg>, k: Look) {
+    if k.phone {
+        v.surface("logo", 1000, .Fixed { pt: 96.0 }, .Fixed { pt: 120.0 })
+    } else {
+        v.surface("logo", 1000, .Fixed { pt: 144.0 }, .Fixed { pt: 180.0 })
+    }
 }
 
 priv fn draw_start(m: Model, k: Look, mut v: ui.View<Msg>) {
-    draw_logo(mut v)
+    draw_logo(mut v, k)
     line(mut v, "title", T_TITLE, k.title)
     line(mut v, "tag", T_TAGLINE, k.dim)
-    v.col("form", ui.Box { style: k.panel, w: .Fixed { pt: 340.0 }, gap: 14.0, align: .Center }) { mut v =>
+    v.col("form", ui.Box { style: k.panel, w: .Fixed { pt: least(340.0, k.inner) }, gap: 14.0, align: .Center }) { mut v =>
         line(mut v, "label", T_NAME, k.dim)
         v.field("name", T_NAME, m.name, ui.FieldSpec {}, { move text => Msg.NameChanged(text) })
         if m.code.is_empty() {
@@ -129,17 +166,31 @@ priv fn draw_start(m: Model, k: Look, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_lobby(m: Model, k: Look, mut v: ui.View<Msg>) {
-    draw_logo(mut v)
+    draw_logo(mut v, k)
     line(mut v, "title", "Table ${m.code}", k.title)
-    line(mut v, "share", T_SHARE, k.dim)
-    v.row("places", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
-        for i in 0..4u64 {
-            let taken = i < m.players.len()
-            v.col_ix(i, ui.Box { style: if taken { k.seat_on } else { k.seat }, w: .Fixed { pt: 170.0 }, h: .Fixed { pt: 64.0 }, align: .Center, justify: .Center }) { mut v =>
-                if taken {
-                    line(mut v, "who", m.players[i].name, k.big)
-                } else {
-                    line(mut v, "who", T_EMPTY_SEAT, k.dim)
+    // text does not wrap itself: a phone gets the sentence in two rows
+    let share: Vec<str> = if k.phone { wrap("", T_SHARE, 42) } else { wrap("", T_SHARE, 200) }
+    v.col("share", ui.Box { gap: 2.0 }) { mut v =>
+        for i in 0..share.len() {
+            v.col_ix(i, ui.Box {}) { mut v => line(mut v, "row", share[i], k.dim) }
+        }
+    }
+    // four places in a row, or two rows of two on a phone
+    let per_row: u64 = if k.phone { 2 } else { 4 }
+    let place_w: f32 = if k.phone { (k.inner - 10.0) / 2.0 } else { 170.0 }
+    v.col("places", ui.Box { w: .Hug, gap: if k.phone { 10.0 } else { 14.0 } }) { mut v =>
+        for r in 0..(4 / per_row) {
+            v.row_ix(r, ui.Box { w: .Hug, gap: if k.phone { 10.0 } else { 14.0 } }) { mut v =>
+                for c in 0..per_row {
+                    let i = r * per_row + c
+                    let taken = i < m.players.len()
+                    v.col_ix(c, ui.Box { style: if taken { k.seat_on } else { k.seat }, w: .Fixed { pt: place_w }, h: .Fixed { pt: if k.phone { 50.0 } else { 64.0 } }, align: .Center, justify: .Center }) { mut v =>
+                        if taken {
+                            line(mut v, "who", m.players[i].name, k.big)
+                        } else {
+                            line(mut v, "who", T_EMPTY_SEAT, k.dim)
+                        }
+                    }
                 }
             }
         }
@@ -149,8 +200,9 @@ priv fn draw_lobby(m: Model, k: Look, mut v: ui.View<Msg>) {
     v.button_styled("copy", if m.copied() { T_COPIED } else { T_COPY_LINK }, k.button, Msg.CopyLink)
     // slot 2000: the page script lays a read-only box holding the invite link over this place
     let well = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.3)), radius: 9.0 })
-    v.col("link", ui.Box { style: well, w: .Fixed { pt: 380.0 }, h: .Fixed { pt: 38.0 } }) { mut v =>
-        v.surface("box", 2000, .Fixed { pt: 380.0 }, .Fixed { pt: 38.0 })
+    let link_w = least(380.0, k.inner)
+    v.col("link", ui.Box { style: well, w: .Fixed { pt: link_w }, h: .Fixed { pt: 38.0 } }) { mut v =>
+        v.surface("box", 2000, .Fixed { pt: link_w }, .Fixed { pt: 38.0 })
     }
     notice(m, k, mut v)
 }
@@ -158,6 +210,23 @@ priv fn draw_lobby(m: Model, k: Look, mut v: ui.View<Msg>) {
 /// One rule: example cards on the left, the words on the right. `ring` marks the winning card.
 priv fn help_row(mut v: ui.View<Msg>, ix: u64, cards: str, ring: u64, words: str, k: Look) {
     let shown = rules.parse_cards(cards) ?? []
+    if k.phone {
+        // cards on top, the words under them, broken to fit the narrow screen
+        let rows = wrap("", std.text.replace(words, "\n", " "), 44)
+        v.col_ix(ix, ui.Box { style: k.seat, gap: 6.0, align: .Center }) { mut v =>
+            v.row("cards", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+                for i in 0..shown.len() {
+                    draw_card(mut v, i, shown[i], CardLook { w: 30.0, ring: i == ring, moves: false })
+                }
+            }
+            v.col("words", ui.Box { gap: 1.0 }) { mut v =>
+                for i in 0..rows.len() {
+                    v.col_ix(i, ui.Box {}) { mut v => line(mut v, "line", rows[i], k.dim) }
+                }
+            }
+        }
+        return
+    }
     v.row_ix(ix, ui.Box { style: k.seat, w: .Fixed { pt: 900.0 }, gap: 18.0, align: .Center }) { mut v =>
         v.row("cards", ui.Box { w: .Fixed { pt: 350.0 }, gap: 5.0, justify: .Center }) { mut v =>
             for i in 0..shown.len() {
@@ -185,7 +254,7 @@ priv fn draw_help(k: Look, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_gone(m: Model, k: Look, mut v: ui.View<Msg>) {
-    draw_logo(mut v)
+    draw_logo(mut v, k)
     line(mut v, "title", T_TITLE, k.title)
     line(mut v, "gone", T_GONE, k.big)
     notice(m, k, mut v)
@@ -211,9 +280,9 @@ priv fn draw_clock(mut v: ui.View<Msg>, left_ms: u64, w: f32, k: Look) {
 }
 
 /// The finished trick as one small pile, where its winner sits.
-priv fn draw_taken(mut v: ui.View<Msg>, m: Model) {
-    v.stack("won", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 57.0 } }) { mut v =>
-        for i in 0..m.table.len() { draw_card(mut v, i, m.table[i].card, CardLook { w: 40.0 }) }
+priv fn draw_taken(mut v: ui.View<Msg>, m: Model, k: Look) {
+    v.stack("won", ui.Box { w: .Fixed { pt: k.back_w }, h: .Fixed { pt: k.back_w * 1.42 } }) { mut v =>
+        for i in 0..m.table.len() { draw_card(mut v, i, m.table[i].card, CardLook { w: k.back_w }) }
     }
 }
 
@@ -244,12 +313,13 @@ priv fn draw_chip(mut v: ui.View<Msg>, ix: u64, what: u8, w: f32) {
 }
 
 /// The buttons that send a reaction: two rows of faces, two rows of card ranks.
-priv fn draw_say_bar(mut v: ui.View<Msg>, w: f32) {
-    let each = (w - 18.0) / 4.0
-    v.col("say", ui.Box { gap: 6.0 }) { mut v =>
-        for line in 0..4u64 {
-            v.row_ix(line, ui.Box { gap: 6.0 }) { mut v =>
-                for i in 0..4u64 { draw_chip(mut v, i, (line * 4 + i).to_u8(), each) }
+priv fn draw_say_bar(mut v: ui.View<Msg>, w: f32, cols: u64) {
+    let gap: f32 = if cols > 4 { 4.0 } else { 6.0 }
+    let each = (w - gap * (cols - 1).to_f32()) / cols.to_f32()
+    v.col("say", ui.Box { gap }) { mut v =>
+        for line in 0..(16 / cols) {
+            v.row_ix(line, ui.Box { gap }) { mut v =>
+                for i in 0..cols { draw_chip(mut v, i, (line * cols + i).to_u8(), each) }
             }
         }
     }
@@ -268,9 +338,38 @@ priv fn seat_ink(seat: u8) -> ui.Color {
 /// The side panel: who said what, newest at the bottom, the reaction buttons, and a box to type in.
 priv fn draw_chat(mut v: ui.View<Msg>, m: Model, k: Look, w: f32, per_row: u64, fit: u64) {
     let shell = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.34)), radius: 14.0, pad: ui.Insets.all(14.0) })
+    v.col("chat", ui.Box { style: shell, w: .Fixed { pt: w }, h: .Fill, gap: 10.0 }) { mut v =>
+        line(mut v, "head", T_CHAT, k.left_dim)
+        draw_chat_log(mut v, m, k, per_row, fit, true)
+        draw_say_bar(mut v, w - 28.0, 4)
+        draw_chat_box(mut v, m, k)
+    }
+}
+
+/// The chat on a narrow screen: the last few lines, the reactions in two rows, and the box.
+priv fn draw_chat_phone(mut v: ui.View<Msg>, m: Model, k: Look) {
+    let shell = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.34)), radius: 12.0, pad: ui.Insets.all(8.0) })
+    v.col("chat", ui.Box { style: shell, gap: 6.0 }) { mut v =>
+        draw_chat_log(mut v, m, k, 44, 3, false)
+        draw_say_bar(mut v, k.inner - 16.0, 8)
+        draw_chat_box(mut v, m, k)
+    }
+}
+
+priv fn draw_chat_box(mut v: ui.View<Msg>, m: Model, k: Look) {
+    v.row("write", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        v.field("draft", T_CHAT_HINT, m.draft, ui.FieldSpec {}, { move text => Msg.DraftChanged(text) })
+        // enter is sent by the page script: the browser host keeps keys typed in a box to itself
+        v.button_box("send", T_SEND, .Fixed { pt: 58.0 }, .Fixed { pt: 34.0 }, k.small_button, Msg.SendChat)
+    }
+}
+
+/// The newest chat lines that fit in `fit` rows, newest at the bottom. `tall` fills the space it is given.
+priv fn draw_chat_log(mut v: ui.View<Msg>, m: Model, k: Look, per_row: u64, fit: u64, tall: bool) {
+    let size: f32 = if k.phone { 12.0 } else { 13.0 }
     let clip = v.style(ui.Style { clip_children: true })
-    let words = v.style(ui.Style { color: .Some(ui.Color.srgb(242, 237, 225, 1.0)), font: ui.Font { size_pt: 13.0 } })
-    let faces = v.style(ui.Style { color: .Some(ui.Color.srgb(242, 237, 225, 1.0)), font: ui.Font { size_pt: 17.0 } })
+    let words = v.style(ui.Style { color: .Some(ui.Color.srgb(242, 237, 225, 1.0)), font: ui.Font { size_pt: size } })
+    let faces = v.style(ui.Style { color: .Some(ui.Color.srgb(242, 237, 225, 1.0)), font: ui.Font { size_pt: size + 4.0 } })
     // the newest lines that fit, counted in rows
     let from = m.chat.len()
     let rows: u64 = 0
@@ -281,31 +380,23 @@ priv fn draw_chat(mut v: ui.View<Msg>, m: Model, k: Look, w: f32, per_row: u64, 
         rows += more
         from -= 1
     }
-    v.col("chat", ui.Box { style: shell, w: .Fixed { pt: w }, h: .Fill, gap: 10.0 }) { mut v =>
-        line(mut v, "head", T_CHAT, k.left_dim)
-        v.col("log", ui.Box { style: clip, h: .Fill, gap: 4.0, justify: .End }) { mut v =>
-            if m.chat.is_empty() { line(mut v, "none", T_CHAT_EMPTY, k.left_dim) }
-            for i in from..m.chat.len() {
-                let l = m.chat[i]
-                let name = seat_name(m, l.seat)
-                let parts = wrap(name, l.text, per_row)
-                let who = v.style(ui.Style { color: .Some(seat_ink(l.seat)), font: ui.Font { size_pt: 13.0, face: 1 } })
-                v.col_ix(l.id, ui.Box { gap: 1.0 }) { mut v =>
-                    v.row("first", ui.Box { gap: 5.0, align: .Center }) { mut v =>
-                        v.text("who", "$name:", who)
-                        v.text_box("say", parts.get_cloned(0) ?? "", .Fill, .Hug, if l.emotes > 0 { faces } else { words })
-                    }
-                    for j in 1..parts.len() {
-                        v.col_ix(j, ui.Box {}) { mut v => line(mut v, "more", parts[j], words) }
-                    }
+    v.col("log", ui.Box { style: clip, h: if tall { .Fill } else { .Hug }, gap: if tall { 4.0 } else { 2.0 }, justify: .End }) { mut v =>
+        if m.chat.is_empty() { line(mut v, "none", T_CHAT_EMPTY, k.left_dim) }
+        for i in from..m.chat.len() {
+            let l = m.chat[i]
+            let name = seat_name(m, l.seat)
+            let parts = wrap(name, l.text, per_row)
+            let who = v.style(ui.Style { color: .Some(seat_ink(l.seat)), font: ui.Font { size_pt: size, face: 1 } })
+            v.col_ix(l.id, ui.Box { gap: 1.0 }) { mut v =>
+                v.row("first", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+                    // a hugged text can lose its last letter in the browser: the no-break space at the end takes the cut
+                    v.text("who", "$name: ", who)
+                    v.text_box("say", parts.get_cloned(0) ?? "", .Fill, .Hug, if l.emotes > 0 { faces } else { words })
+                }
+                for j in 1..parts.len() {
+                    v.col_ix(j, ui.Box {}) { mut v => line(mut v, "more", parts[j], words) }
                 }
             }
-        }
-        draw_say_bar(mut v, w - 28.0)
-        v.row("write", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            v.field("draft", T_CHAT_HINT, m.draft, ui.FieldSpec {}, { move text => Msg.DraftChanged(text) })
-            // enter is sent by the page script: the browser host keeps keys typed in a box to itself
-            v.button_box("send", T_SEND, .Fixed { pt: 58.0 }, .Fixed { pt: 34.0 }, k.small_button, Msg.SendChat)
         }
     }
 }
@@ -371,22 +462,24 @@ priv fn draw_seat(mut v: ui.View<Msg>, key: str, m: Model, view: rules.PlayerVie
         cards
     }
     let shown = if arrived > 8 { 8 } else { arrived }
-    v.col(key, ui.Box { style: if turn { k.seat_on } else { k.seat }, w: .Fixed { pt: 190.0 }, gap: 8.0, align: .Center }) { mut v =>
+    let most: u64 = if k.phone { 4 } else { 8 }
+    if shown > most { shown = most }
+    v.col(key, ui.Box { style: if turn { k.seat_on } else { k.seat }, w: .Fixed { pt: k.seat_w }, gap: if k.phone { 4.0 } else { 8.0 }, align: .Center }) { mut v =>
         line(mut v, "name", if here { name } else { "$name ($T_AWAY)" }, if turn { k.gold } else { k.body })
-        v.row("backs", ui.Box { w: .Hug, gap: 3.0, min_h: 58.0 }) { mut v =>
+        v.row("backs", ui.Box { w: .Hug, gap: if k.phone { 2.0 } else { 3.0 }, min_h: k.back_w * 1.42 + 1.0 }) { mut v =>
             // slots 100 and up: one per face-down card, grouped by seat
-            for i in 0..shown { draw_back(mut v, i, 40.0, 100 + seat.to_u32() * 16 + i.to_u32(), "back-${seat}-${i}") }
+            for i in 0..shown { draw_back(mut v, i, k.back_w, 100 + seat.to_u32() * 16 + i.to_u32(), "back-${seat}-${i}") }
             // a card this player has just played sets off from here
             if m.stage == Stage.Land {
                 for i in m.fresh_at..m.table.len() {
-                    if m.table[i].seat == seat { draw_card(mut v, 20 + i, m.table[i].card, CardLook { w: 40.0 }) }
+                    if m.table[i].seat == seat { draw_card(mut v, 20 + i, m.table[i].card, CardLook { w: k.back_w }) }
                 }
             }
-            if takes(m, seat) { draw_taken(mut v, m) }
+            if takes(m, seat) { draw_taken(mut v, m, k) }
         }
         // the clock's place is always kept, so the seat does not grow when its turn comes
         v.row("timer", ui.Box { w: .Hug, min_h: 18.0, align: .Center }) { mut v =>
-            if turn { draw_clock(mut v, m.turn_left_ms(), 130.0, k) }
+            if turn { draw_clock(mut v, m.turn_left_ms(), k.seat_w - 60.0, k) }
         }
         if !here { v.button_styled("free", T_RELEASE, k.small_button, Msg.Release(seat)) }
     }
@@ -406,23 +499,24 @@ priv fn draw_scores(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Lo
 /// The deck, left of the trick. Cards that are about to go out sit on it for a moment, so they
 /// can be seen leaving it.
 priv fn draw_deck(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Look) {
-    let w: f32 = 78.0
+    let w: f32 = k.card_w
+    let side: f32 = w / 3.0
     let dealing = m.stage == Stage.Deal
     let gone = std.u64.saturating_sub(m.now_ms, m.stage_from)
     let shuffling = dealing && gone < SHUFFLE_MS
-    v.col("deck", ui.Box { w: .Fixed { pt: 104.0 }, align: .Center, gap: 4.0 }) { mut v =>
-        v.stack("cards", ui.Box { w: .Fixed { pt: 104.0 }, h: .Fixed { pt: w * 1.42 + 8.0 } }) { mut v =>
+    v.col("deck", ui.Box { w: .Fixed { pt: w + side }, align: .Center, gap: 4.0 }) { mut v =>
+        v.stack("cards", ui.Box { w: .Fixed { pt: w + side }, h: .Fixed { pt: w * 1.42 + 8.0 } }) { mut v =>
             if shuffling {
                 // two halves that keep changing sides
                 let swap = (gone / 180) % 2 == 1
-                let near: f32 = if swap { 26.0 } else { 0.0 }
+                let near: f32 = if swap { side } else { 0.0 }
                 v.col_ix(0, ui.Box { pad: ui.Insets { left: near } }) { mut v => draw_back(mut v, 0, w, 0, "riffle-a") }
-                v.col_ix(1, ui.Box { pad: ui.Insets { left: 26.0 - near, top: 8.0 } }) { mut v => draw_back(mut v, 0, w, 0, "riffle-b") }
+                v.col_ix(1, ui.Box { pad: ui.Insets { left: side - near, top: 8.0 } }) { mut v => draw_back(mut v, 0, w, 0, "riffle-b") }
             } else {
                 if view.pile > 0 || dealing {
-                    v.col_ix(0, ui.Box { pad: ui.Insets { left: 13.0, top: 4.0 } }) { mut v => draw_back(mut v, 0, w, 900, "") }
+                    v.col_ix(0, ui.Box { pad: ui.Insets { left: side / 2.0, top: 4.0 } }) { mut v => draw_back(mut v, 0, w, 900, "") }
                 }
-                v.col_ix(1, ui.Box { pad: ui.Insets { left: 13.0, top: 4.0 } }) { mut v =>
+                v.col_ix(1, ui.Box { pad: ui.Insets { left: side / 2.0, top: 4.0 } }) { mut v =>
                     v.stack("leaving", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: w * 1.42 } }) { mut v =>
                         for seat in 0..4u8 {
                             let s = seat.to_u64()
@@ -464,16 +558,16 @@ priv fn draw_trick(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Loo
     for i in 0..plays.len() {
         landed.push(!(m.stage == Stage.Land && i >= m.fresh_at && plays[i].seat != m.you))
     }
-    let w: f32 = 78.0
+    let w: f32 = k.card_w
     let piles = if plays.len() < 4 { plays.len() } else { 4 }
     let rounds = (plays.len() + 3) / 4
-    let step: f32 = 34.0
+    let step: f32 = k.step
     let tall = w * 1.42 + step * (if rounds > 1 { rounds - 1 } else { 0 }).to_f32()
-    v.col("centre", ui.Box { w: .Hug, align: .Center, gap: 8.0, min_h: 176.0, justify: .Center }) { mut v =>
-        v.row("board", ui.Box { w: .Hug, gap: 18.0, align: .Start }) { mut v =>
+    v.col("centre", ui.Box { w: .Hug, align: .Center, gap: 8.0, min_h: w * 1.42 + (if k.phone { 34.0 } else { 65.0 }), justify: .Center }) { mut v =>
+        v.row("board", ui.Box { w: .Hug, gap: if k.phone { 8.0 } else { 18.0 }, align: .Start }) { mut v =>
             draw_deck(mut v, m, view, k)
             // a fixed width, so a pile never shifts when the next card lands
-            v.row("cards", ui.Box { w: .Fixed { pt: 4.0 * w + 3.0 * 14.0 }, gap: 14.0, align: .Start, min_h: w * 1.42 + 24.0 }) { mut v =>
+            v.row("cards", ui.Box { w: .Fixed { pt: 4.0 * w + 3.0 * k.gap }, gap: k.gap, align: .Start, min_h: w * 1.42 + 24.0 }) { mut v =>
                 for pile in 0..piles {
                     v.col_ix(pile, ui.Box { w: .Fixed { pt: w }, align: .Center, gap: 4.0 }) { mut v =>
                         // a covered card shows only its top strip, so a pile reads like a fanned stack
@@ -505,13 +599,13 @@ priv fn draw_trick(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Loo
 priv fn draw_status(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Look) {
     let us = rules.team_of(m.you).to_u64()
     let them = 1 - us
-    v.col("status", ui.Box { gap: 10.0, align: .Center, justify: .Center, min_h: 96.0 }) { mut v =>
+    v.col("status", ui.Box { gap: if k.phone { 5.0 } else { 10.0 }, align: .Center, justify: .Center, min_h: if k.phone { 56.0 } else { 96.0 } }) { mut v =>
         if m.stage == Stage.Deal {
             line(mut v, "say", T_DEALING, k.body)
         } else if m.taker is .Some(winner) {
             // the trick is over: say who takes it while the cards go to them
             line(mut v, "say", if winner == m.you { T_YOU_TAKE } else { "${seat_name(m, winner)} $T_TAKES" }, k.big)
-            if takes(m, m.you) { draw_taken(mut v, m) }
+            if takes(m, m.you) { draw_taken(mut v, m, k) }
         } else if view.status is .Won(team) {
             line(mut v, "say", if team.to_u64() == us { T_YOU_WON } else { T_THEY_WON }, k.big)
             line(mut v, "final", "${num(view.scores, us)} : ${num(view.scores, them)}", k.gold)
@@ -521,11 +615,11 @@ priv fn draw_status(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Lo
             v.button_styled("next", T_NEXT_HAND, k.button, Msg.NextHand)
         } else if view.turn == m.you && view.phase == rules.Phase.LeaderChoice {
             line(mut v, "say", T_CHOICE, k.big)
-            draw_clock(mut v, m.turn_left_ms(), 220.0, k)
+            draw_clock(mut v, m.turn_left_ms(), if k.phone { 170.0 } else { 220.0 }, k)
             v.button_styled("end", T_END_TRICK, k.button, Msg.EndTrick)
         } else if view.turn == m.you {
             line(mut v, "say", T_YOUR_TURN, k.gold_big)
-            draw_clock(mut v, m.turn_left_ms(), 220.0, k)
+            draw_clock(mut v, m.turn_left_ms(), if k.phone { 170.0 } else { 220.0 }, k)
         } else {
             line(mut v, "say", "Waiting for ${seat_name(m, view.turn)}", k.body)
         }
@@ -533,9 +627,6 @@ priv fn draw_status(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Lo
 }
 
 priv fn draw_game(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>) {
-    // while a finished trick is still being shown, the view on screen is not one to act on
-    let live = m.after.is_empty() && m.stage != Stage.Deal
-    let mine = live && view.turn == m.you && view.status == rules.MatchStatus.Playing
     v.row("top", ui.Box { justify: .SpaceBetween, align: .Start }) { mut v =>
         draw_scores(mut v, m, view, k)
         draw_seat(mut v, "partner", m, view, seat_at(m.you, 2), k)
@@ -550,17 +641,47 @@ priv fn draw_game(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>
         draw_seat(mut v, "right", m, view, seat_at(m.you, 3), k)
     }
     draw_status(mut v, m, view, k)
-    v.row("hand", ui.Box { w: .Hug, gap: 14.0, min_h: 150.0 }) { mut v =>
+    draw_hand(mut v, m, view, k)
+    notice(m, k, mut v)
+}
+
+/// Your own cards, face up. The ones you may play light up on your turn.
+priv fn draw_hand(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Look) {
+    // while a finished trick is still being shown, the view on screen is not one to act on
+    let live = m.after.is_empty() && m.stage != Stage.Deal
+    let mine = live && view.turn == m.you && view.status == rules.MatchStatus.Playing
+    v.row("hand", ui.Box { w: .Hug, gap: k.gap, min_h: k.hand_w * 1.42 + 2.0 }) { mut v =>
         for i in 0..view.hand.len() {
             let card = view.hand[i]
             // cards still on their way from the deck are drawn there, not here
             if m.stage == Stage.Deal && i >= m.dealt_to(m.you) { continue }
             if m.stage == Stage.Draw && !m.held.contains(card) { continue }
             let legal = mine && view.legal.contains(card)
-            draw_card(mut v, i, card, CardLook { w: 104.0, playable: legal, dim: mine && !legal })
+            draw_card(mut v, i, card, CardLook { w: k.hand_w, playable: legal, dim: mine && !legal })
         }
     }
+}
+
+/// The table on a narrow screen, top to bottom: the score, the three other seats, the trick,
+/// what to do, your hand, and the chat.
+priv fn draw_game_phone(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>) {
+    let us = rules.team_of(m.you).to_u64()
+    let them = 1 - us
+    v.row("top", ui.Box { style: k.panel, justify: .SpaceBetween, align: .Center }) { mut v =>
+        v.text("us", "$T_US ${num(view.scores, us)}   $T_THEM ${num(view.scores, them)} ", k.left_big)
+        v.text("hand", "$T_THIS_HAND ${num(view.hand_points, us)} : ${num(view.hand_points, them)} ", k.left_dim)
+        v.text("code", "${m.code} ", k.left_dim)
+    }
+    v.row("seats", ui.Box { justify: .SpaceBetween, align: .Start }) { mut v =>
+        draw_seat(mut v, "left", m, view, seat_at(m.you, 1), k)
+        draw_seat(mut v, "partner", m, view, seat_at(m.you, 2), k)
+        draw_seat(mut v, "right", m, view, seat_at(m.you, 3), k)
+    }
+    draw_trick(mut v, m, view, k)
+    draw_status(mut v, m, view, k)
+    draw_hand(mut v, m, view, k)
     notice(m, k, mut v)
+    draw_chat_phone(mut v, m, k)
 }
 
 /// A short word of success, floating at the foot of the screen. Clicks pass through it.
@@ -590,32 +711,42 @@ priv fn draw_toast(mut v: ui.View<Msg>, words: str) {
 pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let k = look(mut v)
     let in_game = m.screen == Screen.Game && m.view.len() == 1
-    v.col("felt", ui.Box { style: k.felt, h: .Fill, gap: 16.0, align: .Center, justify: if in_game { .SpaceBetween } else { .Center } }) { mut v =>
-        if in_game {
-            // a wide window gets a wider chat; a short one shows fewer lines
-            let wide = v.width() >= 1400.0
-            let tall = v.height()
-            let fit: u64 = if tall >= 900.0 { 28 } else if tall >= 800.0 { 23 } else if tall >= 700.0 { 19 } else if tall >= 600.0 { 14 } else if tall >= 500.0 { 9 } else { 4 }
-            v.row("split", ui.Box { h: .Fill, gap: 16.0 }) { mut v =>
+    // a narrow screen wider than a phone gets the phone layout as a column in the middle
+    v.col("page", ui.Box { h: .Fill, align: .Center }) { mut v =>
+        v.col("felt", ui.Box { style: k.felt, h: .Fill, max_w: if k.phone { 520.0 } else { 0.0 }, gap: if k.phone { 8.0 } else { 16.0 }, align: .Center, justify: if in_game { .SpaceBetween } else { .Center } }) { mut v =>
+            if in_game && k.phone {
                 v.stack("play", ui.Box { h: .Fill }) { mut v =>
-                    v.col("game", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .SpaceBetween }) { mut v =>
-                        draw_game(m, m.view[0], k, mut v)
+                    v.col("game", ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                        draw_game_phone(m, m.view[0], k, mut v)
                     }
                     draw_flyers(mut v, m)
                 }
-                draw_chat(mut v, m, k, if wide { 300.0 } else { 240.0 }, if wide { 38 } else { 29 }, fit)
+            } else if in_game {
+                // a wide window gets a wider chat; a short one shows fewer lines
+                let wide = v.width() >= 1400.0
+                let tall = v.height()
+                let fit: u64 = if tall >= 900.0 { 28 } else if tall >= 800.0 { 23 } else if tall >= 700.0 { 19 } else if tall >= 600.0 { 14 } else if tall >= 500.0 { 9 } else { 4 }
+                v.row("split", ui.Box { h: .Fill, gap: 16.0 }) { mut v =>
+                    v.stack("play", ui.Box { h: .Fill }) { mut v =>
+                        v.col("game", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                            draw_game(m, m.view[0], k, mut v)
+                        }
+                        draw_flyers(mut v, m)
+                    }
+                    draw_chat(mut v, m, k, if wide { 300.0 } else { 240.0 }, if wide { 38 } else { 29 }, fit)
+                }
+            } else if m.screen == Screen.Lobby {
+                v.stack("lobby", ui.Box { h: .Fill }) { mut v =>
+                    v.col("in", ui.Box { h: .Fill, gap: if k.phone { 10.0 } else { 16.0 }, align: .Center, justify: .Center }) { mut v => draw_lobby(m, k, mut v) }
+                    if m.copied() { draw_toast(mut v, T_TOAST_COPIED) }
+                }
+            } else if m.screen == Screen.Help {
+                draw_help(k, mut v)
+            } else if m.screen == Screen.Gone {
+                draw_gone(m, k, mut v)
+            } else {
+                draw_start(m, k, mut v)
             }
-        } else if m.screen == Screen.Lobby {
-            v.stack("lobby", ui.Box { h: .Fill }) { mut v =>
-                v.col("in", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center }) { mut v => draw_lobby(m, k, mut v) }
-                if m.copied() { draw_toast(mut v, T_TOAST_COPIED) }
-            }
-        } else if m.screen == Screen.Help {
-            draw_help(k, mut v)
-        } else if m.screen == Screen.Gone {
-            draw_gone(m, k, mut v)
-        } else {
-            draw_start(m, k, mut v)
         }
     }
 }
