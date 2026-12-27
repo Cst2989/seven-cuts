@@ -78,3 +78,16 @@ test "reactions round trip both ways" {
     assert decode_server(encode_server(back))? == back
     assert SAY_COUNT == 16
 }
+
+test "chat text is trimmed, and empty or long text is refused" {
+    assert clean_chat("  salut  ") == .Some("salut")
+    assert clean_chat("   ") == .None
+    let long = ""
+    for _ in 0..81u64 { long = "${long}ș" }
+    assert clean_chat(long) == .None
+    assert clean_chat("a\nb") == .None
+    let msg = ClientMsg.Chat("hai")
+    assert decode_client(std.json.encode(msg))? == msg
+    let back = ServerMsg.Chatted { seat: 3, text: "hai" }
+    assert decode_server(encode_server(back))? == back
+}

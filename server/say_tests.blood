@@ -77,3 +77,38 @@ test "a reaction in the lobby is refused" {
     assert out.msgs.len() == 1
     assert out.msgs[0].msg is .Refused(_)
 }
+
+priv fn texts(out: Outbox) -> Vec<str> {
+    let all: Vec<str> = []
+    for o in out.msgs {
+        if o.msg is .Chatted { text, .. } { all.push(text.clone()) }
+    }
+    all
+}
+
+test "a typed message reaches all four players, trimmed, with the sender's seat" {
+    let r = chat_room()
+    let .Some(seat) = r.seat_of(3) else {
+        assert false
+        return
+    }
+    let out = Outbox.new()
+    r.handle(3, .Chat("  taie cu 7!  "), 1, 500, mut out)
+    assert texts(out) == ["taie cu 7!", "taie cu 7!", "taie cu 7!", "taie cu 7!"]
+    for o in out.msgs {
+        if o.msg is .Chatted { seat: s, .. } { assert s == seat.to_u8() }
+    }
+}
+
+test "empty, too long and too fast messages are dropped" {
+    let r = chat_room()
+    let out = Outbox.new()
+    r.handle(3, .Chat("   "), 1, 500, mut out)
+    let long = ""
+    for _ in 0..81u64 { long = "${long}x" }
+    r.handle(3, .Chat(long), 1, 900, mut out)
+    assert out.msgs.is_empty()
+    r.handle(3, .Chat("unu"), 1, 1300, mut out)
+    r.handle(3, .Chat("doi"), 1, 1350, mut out)
+    assert texts(out).len() == 4
+}

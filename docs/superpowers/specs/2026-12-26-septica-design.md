@@ -305,7 +305,18 @@ spacing, and the choice of tunnel service.
 The owner asked for an emoji chat at the table, to spam emojis and card numbers.
 
 - Sixteen fixed reactions: eight faces and the eight card ranks. No free text.
-- Buttons sit right of the hand. A press goes to the server, which passes it to all four players.
-- Each seat shows its five newest reactions for three seconds.
+- A press goes to the server, which passes it to all four players.
 - The server drops unknown reactions and anything faster than one per 100 ms from one seat. Reactions never touch the game or the turn clock.
 - Only during a game, not in the lobby. Computer players do not react.
+
+## Chat panel, 2026-12-27
+
+The owner asked for a side panel chat like a streaming site's, with names, and emojis that fly up.
+
+- A panel right of the table: lines as "Name: text", each seat in its own colour, newest at the bottom.
+- Typed lines of 1 to 80 letters, sent with Enter or the Send button. The server trims them and drops empty, long or multi-row text.
+- The reaction buttons live in the panel. A player's run of reactions shares one chat line, up to ten.
+- Every reaction also floats up the right side of the table for 2.6 seconds and fades. Clicks pass through.
+- One limit for both: a seat may speak once per 100 ms.
+- The chat is kept by each browser only: the newest 60 lines since it joined. A reload starts empty.
+- This replaces the reactions shown at each seat.

@@ -216,46 +216,136 @@ priv fn takes(m: Model, seat: u8) -> bool {
     if m.sweep is .Some(w) { w == seat } else { false }
 }
 
-/// One reaction: a face as it is, a card rank as a tiny card.
-priv fn draw_chip(mut v: ui.View<Msg>, ix: u64, what: u8, big: bool) {
+/// A button that sends one reaction: a face, or a card rank as a tiny card.
+priv fn draw_chip(mut v: ui.View<Msg>, ix: u64, what: u8, w: f32) {
     let rank = what >= 8
-    let w: f32 = if big { 40.0 } else { 26.0 }
-    let h: f32 = if big { 32.0 } else { 30.0 }
-    let dark = ui.Color.srgb(15, 23, 20, 1.0)
-    let cream = ui.Color.srgb(242, 237, 225, 1.0)
     let chip = v.style(ui.Style {
-        bg: if rank { .Some(cream) } else if big { .Some(ui.Color.srgb(0, 0, 0, 0.28)) } else { .None }
-        hover_bg: if !big { .None } else if rank { .Some(ui.Color.srgb(255, 255, 255, 1.0)) } else { .Some(ui.Color.srgb(0, 0, 0, 0.5)) }
-        hover_border: if big { .Some(ui.Color.srgb(244, 196, 78, 1.0)) } else { .None }
-        border_w: if big { 1.0 } else { 0.0 }
-        border: if big { .Some(ui.Color.srgb(236, 226, 196, 0.4)) } else { .None }
-        radius: if rank && !big { 4.0 } else { 8.0 }
+        bg: .Some(if rank { ui.Color.srgb(242, 237, 225, 1.0) } else { ui.Color.srgb(0, 0, 0, 0.28) })
+        hover_bg: .Some(if rank { ui.Color.srgb(255, 255, 255, 1.0) } else { ui.Color.srgb(0, 0, 0, 0.5) })
+        hover_border: .Some(ui.Color.srgb(244, 196, 78, 1.0))
+        border_w: 1.0
+        border: .Some(ui.Color.srgb(236, 226, 196, 0.4))
+        radius: 8.0
     })
     let words = v.style(ui.Style {
-        color: .Some(if rank { dark } else { cream })
+        color: .Some(if rank { ui.Color.srgb(15, 23, 20, 1.0) } else { ui.Color.srgb(242, 237, 225, 1.0) })
         text_align: .Some(.Center)
-        font: ui.Font { size_pt: if rank { 14.0 } else if big { 17.0 } else { 19.0 }, face: if rank { 1 } else { 0 } }
+        font: ui.Font { size_pt: if rank { 14.0 } else { 17.0 }, face: if rank { 1 } else { 0 } }
     })
-    v.col_ix(ix, ui.Box { style: chip, w: .Fixed { pt: w }, h: .Fixed { pt: h }, align: .Center, justify: .Center }) { mut v =>
-        if big { v.on_click(Msg.Say(what)) }
+    v.col_ix(ix, ui.Box { style: chip, w: .Fixed { pt: w }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(Msg.Say(what))
         v.text_box("what", say_label(what), .Fill, .Hug, words)
     }
 }
 
-/// What a seat has just said. The row keeps its height when empty, so nothing jumps.
-priv fn draw_said(mut v: ui.View<Msg>, m: Model, seat: u8) {
-    let whats = m.said_by(seat)
-    v.row("said", ui.Box { w: .Hug, gap: 4.0, min_h: 30.0, align: .Center }) { mut v =>
-        for i in 0..whats.len() { draw_chip(mut v, i, whats[i], false) }
+/// The buttons that send a reaction: two rows of faces, two rows of card ranks.
+priv fn draw_say_bar(mut v: ui.View<Msg>, w: f32) {
+    let each = (w - 18.0) / 4.0
+    v.col("say", ui.Box { gap: 6.0 }) { mut v =>
+        for line in 0..4u64 {
+            v.row_ix(line, ui.Box { gap: 6.0 }) { mut v =>
+                for i in 0..4u64 { draw_chip(mut v, i, (line * 4 + i).to_u8(), each) }
+            }
+        }
     }
 }
 
-/// The buttons that send a reaction: two rows of faces, two rows of card ranks.
-priv fn draw_say_bar(mut v: ui.View<Msg>) {
-    v.col("say", ui.Box { w: .Fixed { pt: 190.0 }, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
-        for line in 0..4u64 {
-            v.row_ix(line, ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
-                for i in 0..4u64 { draw_chip(mut v, i, (line * 4 + i).to_u8(), true) }
+/// Each seat's colour in the chat, the same on every screen.
+priv fn seat_ink(seat: u8) -> ui.Color {
+    match seat % 4 {
+        0 => ui.Color.srgb(244, 196, 78, 1.0)
+        1 => ui.Color.srgb(255, 138, 120, 1.0)
+        2 => ui.Color.srgb(120, 200, 255, 1.0)
+        _ => ui.Color.srgb(150, 232, 160, 1.0)
+    }
+}
+
+/// The side panel: who said what, newest at the bottom, the reaction buttons, and a box to type in.
+priv fn draw_chat(mut v: ui.View<Msg>, m: Model, k: Look, w: f32, per_row: u64, fit: u64) {
+    let shell = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.34)), radius: 14.0, pad: ui.Insets.all(14.0) })
+    let clip = v.style(ui.Style { clip_children: true })
+    let words = v.style(ui.Style { color: .Some(ui.Color.srgb(242, 237, 225, 1.0)), font: ui.Font { size_pt: 13.0 } })
+    let faces = v.style(ui.Style { color: .Some(ui.Color.srgb(242, 237, 225, 1.0)), font: ui.Font { size_pt: 17.0 } })
+    // the newest lines that fit, counted in rows
+    let from = m.chat.len()
+    let rows: u64 = 0
+    while from > 0 {
+        let l = m.chat[from - 1]
+        let more = wrap(seat_name(m, l.seat), l.text, per_row).len()
+        if rows > 0 && rows + more > fit { break }
+        rows += more
+        from -= 1
+    }
+    v.col("chat", ui.Box { style: shell, w: .Fixed { pt: w }, h: .Fill, gap: 10.0 }) { mut v =>
+        line(mut v, "head", T_CHAT, k.left_dim)
+        v.col("log", ui.Box { style: clip, h: .Fill, gap: 4.0, justify: .End }) { mut v =>
+            if m.chat.is_empty() { line(mut v, "none", T_CHAT_EMPTY, k.left_dim) }
+            for i in from..m.chat.len() {
+                let l = m.chat[i]
+                let name = seat_name(m, l.seat)
+                let parts = wrap(name, l.text, per_row)
+                let who = v.style(ui.Style { color: .Some(seat_ink(l.seat)), font: ui.Font { size_pt: 13.0, face: 1 } })
+                v.col_ix(l.id, ui.Box { gap: 1.0 }) { mut v =>
+                    v.row("first", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+                        v.text("who", "$name:", who)
+                        v.text_box("say", parts.get_cloned(0) ?? "", .Fill, .Hug, if l.emotes > 0 { faces } else { words })
+                    }
+                    for j in 1..parts.len() {
+                        v.col_ix(j, ui.Box {}) { mut v => line(mut v, "more", parts[j], words) }
+                    }
+                }
+            }
+        }
+        draw_say_bar(mut v, w - 28.0)
+        v.row("write", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            v.field("draft", T_CHAT_HINT, m.draft, ui.FieldSpec {}, { move text => Msg.DraftChanged(text) })
+            // enter is sent by the page script: the browser host keeps keys typed in a box to itself
+            v.button_box("send", T_SEND, .Fixed { pt: 58.0 }, .Fixed { pt: 34.0 }, k.small_button, Msg.SendChat)
+        }
+    }
+}
+
+/// How far a reaction rises, in points.
+priv const FLY_RISE: f32 = 460.0
+
+/// Reactions floating up the right side of the table, beside the chat. Clicks pass through them.
+priv fn draw_flyers(mut v: ui.View<Msg>, m: Model) {
+    let pass = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.col("fly", ui.Box { style: pass, h: .Fill, align: .End, justify: .End }) { mut v =>
+        v.stack("lane", ui.Box { style: pass, w: .Fixed { pt: 230.0 }, h: .Fixed { pt: FLY_RISE + 44.0 } }) { mut v =>
+            for s in m.said {
+                let age = std.u64.saturating_sub(m.now_ms, s.at_ms)
+                let p: f32 = if age >= FLY_MS { 1.0 } else { age.to_f32() / FLY_MS.to_f32() }
+                // fast at first, slowing near the top, fading over the last stretch
+                let risen = 1.0 - (1.0 - p) * (1.0 - p)
+                let seen = 1.0 - p * p * p
+                // each one keeps its own lane and sways a little on the way
+                let lane = (s.id * 37 + s.seat.to_u64() * 11) % 170
+                let swing = (age / 8 + s.id * 53) % 200
+                let sway = if swing > 100 { 200 - swing } else { swing }
+                let rank = s.what >= 8
+                let card = v.style(ui.Style {
+                    overlay: true
+                    blocks_input: false
+                    opacity: seen
+                    bg: if rank { .Some(ui.Color.srgb(242, 237, 225, 1.0)) } else { .None }
+                    radius: 5.0
+                    shadow_blur: if rank { 8.0 } else { 0.0 }
+                    shadow_dy: if rank { 3.0 } else { 0.0 }
+                    shadow_alpha: if rank { 0.4 } else { 0.0 }
+                })
+                let words = v.style(ui.Style {
+                    opacity: seen
+                    color: .Some(if rank { ui.Color.srgb(15, 23, 20, 1.0) } else { ui.Color.srgb(242, 237, 225, 1.0) })
+                    text_align: .Some(.Center)
+                    font: ui.Font { size_pt: if rank { 17.0 } else { 30.0 }, face: if rank { 1 } else { 0 } }
+                })
+                let place = ui.Insets { left: lane.to_f32() + sway.to_f32() * 0.24, top: FLY_RISE * (1.0 - risen) }
+                v.col_ix(s.id, ui.Box { style: pass, pad: place }) { mut v =>
+                    v.col("it", ui.Box { style: card, w: .Fixed { pt: if rank { 30.0 } else { 40.0 } }, h: .Fixed { pt: if rank { 40.0 } else { 42.0 } }, align: .Center, justify: .Center }) { mut v =>
+                        v.text_box("what", say_label(s.what), .Fill, .Hug, words)
+                    }
+                }
             }
         }
     }
@@ -289,7 +379,6 @@ priv fn draw_seat(mut v: ui.View<Msg>, key: str, m: Model, view: rules.PlayerVie
             }
             if takes(m, seat) { draw_taken(mut v, m) }
         }
-        draw_said(mut v, m, seat)
         // the clock's place is always kept, so the seat does not grow when its turn comes
         v.row("timer", ui.Box { w: .Hug, min_h: 18.0, align: .Center }) { mut v =>
             if turn { draw_clock(mut v, m.turn_left_ms(), 130.0, k) }
@@ -448,7 +537,6 @@ priv fn draw_game(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>
         v.col("table", ui.Box { style: k.panel, w: .Fixed { pt: 190.0 }, gap: 6.0 }) { mut v =>
             line(mut v, "code", "Table ${m.code}", k.left_body)
             line(mut v, "me", seat_name(m, m.you), k.left_dim)
-            draw_said(mut v, m, m.you)
         }
     }
     v.row("mid", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
@@ -457,20 +545,15 @@ priv fn draw_game(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>
         draw_seat(mut v, "right", m, view, seat_at(m.you, 3), k)
     }
     draw_status(mut v, m, view, k)
-    v.row("bottom", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
-        // as wide as the reaction buttons, so the hand stays in the middle
-        v.rect("room", ui.Box { w: .Fixed { pt: 190.0 }, h: .Fixed { pt: 1.0 } })
-        v.row("hand", ui.Box { w: .Hug, gap: 14.0, min_h: 150.0 }) { mut v =>
-            for i in 0..view.hand.len() {
-                let card = view.hand[i]
-                // cards still on their way from the deck are drawn there, not here
-                if m.stage == Stage.Deal && i >= m.dealt_to(m.you) { continue }
-                if m.stage == Stage.Draw && !m.held.contains(card) { continue }
-                let legal = mine && view.legal.contains(card)
-                draw_card(mut v, i, card, CardLook { w: 104.0, playable: legal, dim: mine && !legal })
-            }
+    v.row("hand", ui.Box { w: .Hug, gap: 14.0, min_h: 150.0 }) { mut v =>
+        for i in 0..view.hand.len() {
+            let card = view.hand[i]
+            // cards still on their way from the deck are drawn there, not here
+            if m.stage == Stage.Deal && i >= m.dealt_to(m.you) { continue }
+            if m.stage == Stage.Draw && !m.held.contains(card) { continue }
+            let legal = mine && view.legal.contains(card)
+            draw_card(mut v, i, card, CardLook { w: 104.0, playable: legal, dim: mine && !legal })
         }
-        draw_say_bar(mut v)
     }
     notice(m, k, mut v)
 }
@@ -481,7 +564,19 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let in_game = m.screen == Screen.Game && m.view.len() == 1
     v.col("felt", ui.Box { style: k.felt, h: .Fill, gap: 16.0, align: .Center, justify: if in_game { .SpaceBetween } else { .Center } }) { mut v =>
         if in_game {
-            draw_game(m, m.view[0], k, mut v)
+            // a wide window gets a wider chat; a short one shows fewer lines
+            let wide = v.width() >= 1400.0
+            let tall = v.height()
+            let fit: u64 = if tall >= 900.0 { 28 } else if tall >= 800.0 { 23 } else if tall >= 700.0 { 19 } else if tall >= 600.0 { 14 } else if tall >= 500.0 { 9 } else { 4 }
+            v.row("split", ui.Box { h: .Fill, gap: 16.0 }) { mut v =>
+                v.stack("play", ui.Box { h: .Fill }) { mut v =>
+                    v.col("game", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                        draw_game(m, m.view[0], k, mut v)
+                    }
+                    draw_flyers(mut v, m)
+                }
+                draw_chat(mut v, m, k, if wide { 300.0 } else { 240.0 }, if wide { 38 } else { 29 }, fit)
+            }
         } else if m.screen == Screen.Lobby {
             draw_lobby(m, k, mut v)
         } else if m.screen == Screen.Help {

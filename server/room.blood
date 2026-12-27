@@ -272,16 +272,31 @@ pub fn Room.clock_step(mut r: Room, now_ms: u64, mut out: Outbox) {
 /// The shortest time between two reactions from one seat.
 pub const SAY_GAP_MS: u64 = 100
 
+/// True if this seat may speak now, and notes that it did. Keeps one seat from flooding the table.
+priv fn Room.may_say(mut r: Room, seat: u64, now_ms: u64) -> bool {
+    r.now_ms = now_ms
+    if seat >= r.players.len() { return false }
+    let last = r.players[seat].said_ms
+    if last != 0 && now_ms < last + SAY_GAP_MS { return false }
+    r.players[seat].said_ms = now_ms
+    true
+}
+
 /// Passes a reaction on to everyone at the table. The game and its clock are not touched.
 /// One that does not exist, or comes too soon after the last, is dropped without a word.
 priv fn Room.say(mut r: Room, seat: u64, what: u8, now_ms: u64, mut out: Outbox) {
-    r.now_ms = now_ms
-    if what >= rules.SAY_COUNT || seat >= r.players.len() { return }
-    let last = r.players[seat].said_ms
-    if last != 0 && now_ms < last + SAY_GAP_MS { return }
-    r.players[seat].said_ms = now_ms
+    if what >= rules.SAY_COUNT || !r.may_say(seat, now_ms) { return }
     for p in r.players {
         if p.conn is .Some(conn) { out.say(conn, .Said { seat: seat.to_u8(), what }) }
+    }
+}
+
+/// Passes a typed line on to everyone at the table, under the same limits as a reaction.
+priv fn Room.chat(mut r: Room, seat: u64, text: str, now_ms: u64, mut out: Outbox) {
+    let .Some(clean) = rules.clean_chat(text) else { return }
+    if !r.may_say(seat, now_ms) { return }
+    for p in r.players {
+        if p.conn is .Some(conn) { out.say(conn, .Chatted { seat: seat.to_u8(), text: clean.clone() }) }
     }
 }
 
@@ -304,6 +319,10 @@ pub fn Room.handle(mut r: Room, conn: u64, msg: rules.ClientMsg, seed: u64, now_
         r.say(seat_ix, what, now_ms, mut out)
         return
     }
+    if msg is .Chat(text) {
+        r.chat(seat_ix, text, now_ms, mut out)
+        return
+    }
     let seat = seat_ix.to_u8()
     let before = r.progress()
     r.now_ms = now_ms
@@ -324,7 +343,7 @@ pub fn Room.handle(mut r: Room, conn: u64, msg: rules.ClientMsg, seed: u64, now_
                 return
             }
         }
-        .Create(_) | .Solo(_) | .Join { .. } | .Say(_) => .Err(rules.MoveError.WrongPhase)
+        .Create(_) | .Solo(_) | .Join { .. } | .Say(_) | .Chat(_) => .Err(rules.MoveError.WrongPhase)
     }
     match done {
         .Ok(_) => {

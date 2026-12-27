@@ -200,36 +200,106 @@ test "a reaction button sends its message" {
     assert sent(mut m) == ["s{\"Say\":{\"what\":9}}"]
 }
 
-test "a reaction shows at its seat for three seconds" {
+test "a typed message is sent once and the box is emptied" {
+    let m = in_game(0)
+    m.on_socket(true)
+    m.apply(.DraftChanged("  salut  "))
+    m.apply(.SendChat)
+    assert sent(mut m) == ["s{\"Chat\":{\"text\":\"salut\"}}"]
+    assert m.draft.is_empty()
+    // nothing to say sends nothing
+    m.apply(.DraftChanged("   "))
+    m.apply(.SendChat)
+    assert sent(mut m).is_empty()
+}
+
+test "the message box holds at most eighty letters" {
+    let m = in_game(0)
+    let long = ""
+    for _ in 0..30u64 { long = "${long}ăbcd" }
+    m.apply(.DraftChanged(long))
+    let n: u64 = 0
+    for _ in m.draft.chars() { n += 1 }
+    assert n == rules.MAX_CHAT
+}
+
+test "messages are kept in order with who said them" {
+    let m = in_game(0)
+    server(mut m, .Chatted { seat: 1, text: "hai" })
+    server(mut m, .Chatted { seat: 3, text: "taie!" })
+    assert m.chat.len() == 2
+    assert m.chat[0].seat == 1 && m.chat[0].text == "hai" && m.chat[1].seat == 3
+    // a seat that does not exist says nothing, and nothing is kept outside a game
+    server(mut m, .Chatted { seat: 7, text: "x" })
+    assert m.chat.len() == 2
+    let fresh = Model {}
+    server(mut fresh, .Chatted { seat: 1, text: "x" })
+    assert fresh.chat.is_empty()
+}
+
+test "spammed reactions share one line, a typed message starts a new one" {
+    let m = in_game(0)
+    for _ in 0..3u64 { server(mut m, .Said { seat: 2, what: 4 }) }
+    assert m.chat.len() == 1 && m.chat[0].text == "🔥 🔥 🔥"
+    server(mut m, .Said { seat: 1, what: 9 })
+    server(mut m, .Chatted { seat: 2, text: "da" })
+    server(mut m, .Said { seat: 2, what: 0 })
+    assert m.chat.len() == 4 && m.chat[1].text == "8" && m.chat[3].text == "😂"
+    // a line of reactions does not grow for ever
+    for _ in 0..40u64 { server(mut m, .Said { seat: 2, what: 0 }) }
+    assert m.chat.len() > 4
+}
+
+test "the chat keeps only the newest sixty lines" {
+    let m = in_game(0)
+    for i in 0..75u64 { server(mut m, .Chatted { seat: 0, text: "n$i" }) }
+    assert m.chat.len() == CHAT_KEEP
+    assert m.chat[0].text == "n15" && m.chat[CHAT_KEEP - 1].text == "n74"
+}
+
+test "a reaction flies for a while, then is gone" {
     let m = in_game(0)
     m.on_host("t1000")
     let _ = m.take_dirty()
     m.on_host("m${rules.encode_server(.Said { seat: 2, what: 1 })}")
-    assert m.said_by(2) == [1] && m.said_by(0).is_empty()
-    assert m.take_dirty()
-    m.on_host("t3900")
-    assert m.said_by(2) == [1]
-    let _ = m.take_dirty()
-    m.on_host("t4000")
-    assert m.said_by(2).is_empty()
-    // the screen is drawn again so it goes away
-    assert m.take_dirty()
-}
-
-test "a seat shows its five newest reactions" {
-    let m = in_game(0)
-    m.on_host("t1000")
-    for what in 0..9u8 { server(mut m, .Said { seat: 1, what }) }
-    assert m.said_by(1) == [4, 5, 6, 7, 8]
+    assert m.said.len() == 1 && m.take_dirty()
+    // every tick moves it, so every tick draws
+    m.on_host("t1500")
+    assert m.said.len() == 1 && m.take_dirty()
+    m.on_host("t${1000 + FLY_MS}")
+    assert m.said.is_empty() && m.take_dirty()
+    m.on_host("t${1100 + FLY_MS}")
+    assert !m.take_dirty()
+    // its line stays in the chat
+    assert m.chat.len() == 1
 }
 
 test "reactions that make no sense are ignored" {
     let m = in_game(0)
     server(mut m, .Said { seat: 9, what: 1 })
     server(mut m, .Said { seat: 1, what: 200 })
-    assert m.said.is_empty() && m.notice.is_empty()
-    // and none are kept outside a game
-    let fresh = Model {}
-    server(mut fresh, .Said { seat: 1, what: 1 })
-    assert fresh.said.is_empty()
+    assert m.said.is_empty() && m.chat.is_empty() && m.notice.is_empty()
+}
+
+test "long messages are broken into rows that fit the panel" {
+    assert wrap("Ana", "hai", 20) == ["hai"]
+    // the name takes room on the first row only
+    assert wrap("Ana", "unu doi trei patru cinci sase", 14) == ["unu doi", "trei patru", "cinci sase"]
+    // a word longer than a row is cut
+    assert wrap("Ana", "aaaaaaaaaaaaaaaaaaaaaaaa", 10) == ["aaaaa", "aaaaaaaaaa", "aaaaaaaaa"]
+    assert wrap("Ana", "", 10) == [""]
+}
+
+test "enter in the chat box sends the message" {
+    let m = in_game(0)
+    m.on_socket(true)
+    m.apply(.DraftChanged("gata"))
+    m.on_host("k")
+    assert sent(mut m) == ["s{\"Chat\":{\"text\":\"gata\"}}"] && m.draft.is_empty()
+    // enter on the start screen's name box sends nothing
+    let start = Model {}
+    start.on_socket(true)
+    start.apply(.DraftChanged("x"))
+    start.on_host("k")
+    assert sent(mut start).is_empty()
 }

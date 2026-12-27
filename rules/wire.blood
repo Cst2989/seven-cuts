@@ -34,6 +34,22 @@ pub struct PlayerView {
 /// How many quick reactions a player can send: 0 to 7 are faces, 8 to 15 the card ranks from 7 to ace.
 pub const SAY_COUNT: u8 = 16
 
+/// Longest typed line, in letters.
+pub const MAX_CHAT: u64 = 80
+
+/// A typed line trimmed of spaces, if it then has 1 to `MAX_CHAT` letters on one row.
+pub fn clean_chat(text: str) -> Option<str> {
+    let trimmed = text.trim()
+    let count: u64 = 0
+    for _ in trimmed.chars() { count += 1 }
+    if count == 0 || count > MAX_CHAT { return .None }
+    // line breaks, tabs and the like would break the chat's rows
+    for i in 0..std.text.len(trimmed) {
+        if std.text.byte(trimmed, i) < 32 { return .None }
+    }
+    .Some(trimmed)
+}
+
 /// What a browser sends.
 @derive(std.Eq, std.Show, std.Json)
 pub enum ClientMsg {
@@ -48,6 +64,8 @@ pub enum ClientMsg {
     Release { seat: u8 }
     /// A quick reaction for the whole table to see.
     Say { what: u8 }
+    /// A typed line for the whole table.
+    Chat { text: str }
 }
 
 /// One place at the table as everyone may see it.
@@ -70,6 +88,8 @@ pub enum ServerMsg {
     Replaced
     /// The player at `seat` sent a quick reaction.
     Said { seat: u8, what: u8 }
+    /// The player at `seat` typed a line.
+    Chatted { seat: u8, text: str }
 }
 
 /// Longest server message a browser accepts, in bytes.

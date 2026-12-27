@@ -116,5 +116,9 @@ const wait = setInterval(() => {
   surface.onStep = frame => { placeArt(frame); queueMicrotask(drain) }
   connect()
   // the screen's clock: animations and the turn timer run on these ticks
-  setInterval(() => push('t' + Date.now()), 100)
+  setInterval(() => push('t' + Date.now()), 33)
+  // enter in a text box: the host does not pass it on, and the chat box sends on it
+  addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing && e.target instanceof HTMLElement && e.target.matches('input, textarea')) push('k')
+  }, true)
 }, 30)

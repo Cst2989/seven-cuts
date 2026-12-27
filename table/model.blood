@@ -23,20 +23,36 @@ pub enum Msg {
     HideHelp
     /// Send a quick reaction to the table.
     Say { what: u8 }
+    DraftChanged { text: str }
+    /// Send what is typed in the chat box.
+    SendChat
 }
 
-/// A reaction on show at a seat.
+/// A reaction flying up the table.
 @derive(Copy)
 pub struct Shout {
     pub seat: u8
     pub what: u8
     pub at_ms: u64
+    /// Counts up, so each one gets its own path.
+    pub id: u64
 }
 
-/// How long a reaction stays on screen.
-pub const SAY_SHOW_MS: u64 = 3000
-/// How many reactions fit beside one seat.
-pub const SAY_PER_SEAT: u64 = 5
+/// One line in the chat panel.
+pub struct Line {
+    pub seat: u8
+    pub text: str
+    /// How many reactions the line holds. 0 for a typed line.
+    pub emotes: u64 = 0
+    pub id: u64 = 0
+}
+
+/// How long a reaction flies.
+pub const FLY_MS: u64 = 2600
+/// How many lines the chat remembers.
+pub const CHAT_KEEP: u64 = 60
+/// How many reactions in a row share one line.
+pub const EMOTES_PER_LINE: u64 = 10
 
 pub struct Model {
     pub screen: Screen = .Start
@@ -77,8 +93,13 @@ pub struct Model {
     pub turn_ends_ms: u64 = 0
     /// The server is timing the seat to move.
     pub clocked: bool = false
-    /// Reactions on show, oldest first.
+    /// Reactions in flight, oldest first.
     pub said: Vec<Shout> = []
+    /// The chat panel's lines, oldest first.
+    pub chat: Vec<Line> = []
+    /// What is typed in the chat box.
+    pub draft: str = ""
+    priv chat_seq: u64 = 0
     /// The screen needs drawing again.
     pub dirty: bool = true
     /// Lines for the page script: `s` + JSON goes to the server, `c` copies the invite link, `n` opens a new table.
@@ -157,9 +178,14 @@ pub fn Model.on_server(mut m: Model, text: str) {
         }
         .Said { seat, what } => {
             if m.screen == Screen.Game && seat < 4 && what < rules.SAY_COUNT {
-                m.fade_said(m.now_ms)
-                m.said.push(Shout { seat, what, at_ms: m.now_ms })
+                let _ = m.fade_said(m.now_ms)
+                m.chat_seq += 1
+                m.said.push(Shout { seat, what, at_ms: m.now_ms, id: m.chat_seq })
+                m.add_emote(seat, say_label(what))
             }
+        }
+        .Chatted { seat, text: words } => {
+            if m.screen == Screen.Game && seat < 4 { m.add_line(Line { seat, text: words }) }
         }
         .Replaced => {
             m.screen = .Gone
@@ -169,23 +195,88 @@ pub fn Model.on_server(mut m: Model, text: str) {
     }
 }
 
-/// Drops the reactions that have been on show long enough. True if any went.
+/// Drops the reactions that have finished flying. True if any went.
 pub fn Model.fade_said(mut m: Model, now_ms: u64) -> bool {
     let had = m.said.len()
-    m.said.retain({ s => s.at_ms + SAY_SHOW_MS > now_ms })
+    m.said.retain({ s => s.at_ms + FLY_MS > now_ms })
     m.said.len() != had
 }
 
-/// The newest reactions from one seat, oldest first.
-pub fn Model.said_by(m: Model, seat: u8) -> Vec<u8> {
-    let all: Vec<u8> = []
-    for s in m.said {
-        if s.seat == seat { all.push(s.what) }
+priv fn Model.add_line(mut m: Model, move line: Line) {
+    m.chat_seq += 1
+    line.id = m.chat_seq
+    m.chat.push(line)
+    if m.chat.len() > CHAT_KEEP {
+        let _oldest: Result<Line, std.NotFound> = try m.chat.remove(0)
     }
-    let skip = std.u64.saturating_sub(all.len(), SAY_PER_SEAT)
-    let newest: Vec<u8> = []
-    for i in skip..all.len() { newest.push(all[i]) }
-    newest
+}
+
+/// A reaction joins the line above if that is the same player's run of reactions.
+priv fn Model.add_emote(mut m: Model, seat: u8, label: str) {
+    if !m.chat.is_empty() {
+        let last = m.chat.len() - 1
+        if m.chat[last].seat == seat && m.chat[last].emotes > 0 && m.chat[last].emotes < EMOTES_PER_LINE {
+            m.chat[last].text = "${m.chat[last].text} $label"
+            m.chat[last].emotes += 1
+            return
+        }
+    }
+    m.add_line(Line { seat, text: label.clone(), emotes: 1 })
+}
+
+priv fn count_chars(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in s.chars() { n += 1 }
+    n
+}
+
+/// The first `n` letters of `s`, and the rest.
+priv fn split_chars(s: str, n: u64) -> (str, str) {
+    let head = ""
+    let tail = ""
+    let i: u64 = 0
+    for c in s.chars() {
+        if i < n { std.text.push_char(mut head, c) } else { std.text.push_char(mut tail, c) }
+        i += 1
+    }
+    (head, tail)
+}
+
+/// Breaks a chat line into rows of at most `width` letters. Text on the table does not wrap
+/// itself. The first row is shorter: the name and a colon stand before it.
+pub fn wrap(name: str, text: str, width: u64) -> Vec<str> {
+    let full = if width < 4 { 4 } else { width }
+    let taken = count_chars(name) + 2
+    let budget = if full > taken + 4 { full - taken } else { 4 }
+    let rows: Vec<str> = []
+    let row = ""
+    let row_n: u64 = 0
+    for piece in text.split(" ") {
+        let word = piece.clone()
+        let n = count_chars(word)
+        if n == 0 { continue }
+        if row_n > 0 && row_n + 1 + n <= budget {
+            row = "$row $word"
+            row_n += 1 + n
+            continue
+        }
+        if row_n > 0 {
+            rows.push(row.clone())
+            budget = full
+        }
+        // a word longer than a row is cut
+        while n > budget {
+            let parts = split_chars(word, budget)
+            rows.push(parts.0.clone())
+            word = parts.1.clone()
+            n -= budget
+            budget = full
+        }
+        row = word
+        row_n = n
+    }
+    if row_n > 0 || rows.is_empty() { rows.push(row) }
+    rows
 }
 
 priv fn Model.ready(mut m: Model) -> bool {
@@ -236,6 +327,15 @@ pub fn Model.apply(mut m: Model, move msg: Msg) {
         // only leaves the help page: a game that started meanwhile is not thrown away
         .HideHelp => if m.screen == Screen.Help { m.screen = .Start }
         .Say(what) => if m.ready() { m.send(.Say(what)) }
+        .DraftChanged(text) => m.draft = split_chars(text, rules.MAX_CHAT).0
+        .SendChat => {
+            let text = m.draft.trim()
+            if text.is_empty() { return }
+            if m.ready() {
+                m.send(.Chat(text))
+                m.draft = ""
+            }
+        }
     }
 }
 
@@ -249,7 +349,7 @@ priv struct Session {
 
 /// One line from the page script. The first letter says what it is:
 /// `m` a server message, `o` socket open, `x` socket closed, `i` the saved session, `u` server unreachable,
-/// `t` the page's clock in milliseconds.
+/// `t` the page's clock in milliseconds, `k` enter pressed in a text box.
 pub fn Model.on_host(mut m: Model, text: str) {
     if text.starts_with("t") {
         let rest: view str = text[1..]
@@ -269,6 +369,8 @@ pub fn Model.on_host(mut m: Model, text: str) {
         m.on_socket(true)
     } else if text == "x" {
         m.on_socket(false)
+    } else if text == "k" {
+        if m.screen == Screen.Game { m.apply(.SendChat) }
     } else if text == "u" {
         m.online = false
         m.notice = "server unreachable"

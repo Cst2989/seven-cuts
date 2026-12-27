@@ -84,15 +84,21 @@ test "the how to play screen draws its example cards" {
     assert drawn(m) > plain + 40
 }
 
-test "reactions draw at every seat, and every one has words" {
+test "the chat panel draws its lines and flying reactions" {
     let game = rules.Match.start(3, 0)?
     let m = game_model(0, game, "Ion")
     let plain = drawn(m)
-    for seat in 0..4u8 {
-        m.on_server(rules.encode_server(.Said { seat, what: seat }))
-        m.on_server(rules.encode_server(.Said { seat, what: 8 + seat }))
-    }
-    assert drawn(m) >= plain + 8
+    m.on_server(rules.encode_server(.Chatted { seat: 1, text: "un mesaj destul de lung ca sa treaca pe mai multe randuri in panou" }))
+    let talked = drawn(m)
+    assert talked >= plain + 3
+    for seat in 0..4u8 { m.on_server(rules.encode_server(.Said { seat, what: seat })) }
+    assert drawn(m) >= talked + 4
+    // far more lines than fit, and a tiny window, still draw
+    for i in 0..70u64 { m.on_server(rules.encode_server(.Chatted { seat: 2, text: "linia $i" })) }
+    assert drawn(m) > plain
+    let small: ui.View<Msg> = ui.View.empty(300.0, 200.0)
+    draw(m, mut small)
+    assert small.node_count() > 5
     for what in 0..rules.SAY_COUNT { assert !say_label(what).is_empty() }
     assert say_label(8) == "7" && say_label(15) == "A" && say_label(99).is_empty()
 }

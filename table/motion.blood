@@ -73,6 +73,8 @@ priv fn Model.begin(mut m: Model, stage: Stage, lasts_ms: u64) {
 /// Stops every animation and forgets what was waiting. For leaving the table.
 pub fn Model.still(mut m: Model) {
     m.said = []
+    m.chat = []
+    m.draft = ""
     m.stage = .Idle
     m.waiting = []
     m.after = []
@@ -231,7 +233,8 @@ pub fn Model.tick(mut m: Model, now_ms: u64) {
     let was_busy = m.stage != Stage.Idle
     let had_clock = m.turn_left_ms() > 0
     m.now_ms = now_ms
-    if m.fade_said(now_ms) { m.dirty = true }
+    // a reaction in flight moves on every tick
+    if m.fade_said(now_ms) || !m.said.is_empty() { m.dirty = true }
     match m.stage {
         .Idle => {}
         .Deal => if now_ms >= m.stage_from + SHUFFLE_MS + 16 * DEAL_STEP_MS + SETTLE_MS { m.stage = .Idle }

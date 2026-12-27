@@ -43,3 +43,8 @@ pub fn say_label(what: u8) -> str {
     let all: Vec<str> = ["😂", "😭", "😡", "👍", "🔥", "💀", "🙏", "🔪", "7", "8", "9", "10", "J", "Q", "K", "A"]
     all.get_cloned(what.to_u64()) ?? ""
 }
+
+pub const T_CHAT: str = "Table chat"
+pub const T_CHAT_EMPTY: str = "Tap a face or a card, or type below."
+pub const T_CHAT_HINT: str = "Say something"
+pub const T_SEND: str = "Send"
