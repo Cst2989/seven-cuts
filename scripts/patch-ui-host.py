@@ -3,7 +3,7 @@
 
 Blood's host (web/host/, fetched unmodified at tag v0.0.23) keeps the WebAssembly
 instance private. A game needs to pass server messages in and collect messages out.
-This makes three small additions to the STAGED copies only; web/host/ stays pristine:
+This makes four small changes to the STAGED copies only; web/host/ stays pristine:
 
   window.js  two methods on the window object, netIn(text) and netOut(), calling the
              package's own exports net_in / net_out through the host's input buffer.
@@ -11,6 +11,7 @@ This makes three small additions to the STAGED copies only; web/host/ stays pris
              poke runs one step; net_in has already marked the screen for a rebuild.
   host.js    at the end of every step: call bloodSurface.onStep(frame), if set. The frame lists the
              rectangles the screen reserved for pictures, which the page script fills with the logo.
+  render.js  Safari's engine is sent down the Canvas 2D path instead of WebGPU.
 
 Each anchor must match exactly once, so a new Blood version fails loudly here
 instead of silently shipping an unpatched host.
@@ -57,4 +58,17 @@ if len(lines) != 1:
 patch("host.js", lines[0] + "\n", "    globalThis.bloodSurface = { ui, poke: () => send(), onStep: null }\n")
 patch("host.js", "      timer = setTimeout(() => { timer = 0; send() }, waitMs)\n    }\n",
       "    globalThis.bloodSurface?.onStep?.(frame)\n")
+# Safari's engine (every browser on an iPhone, and Safari on a Mac) offers WebGPU but draws this
+# host's frames wrongly with it: text and buttons go missing and old frames show through. Those
+# browsers get the Canvas 2D path, which draws the same picture.
+anchor = "  if (typeof navigator !== 'undefined' && navigator.gpu) {\n"
+path = out / "render.js"
+text = path.read_text()
+if text.count(anchor) != 1:
+    sys.exit("patch-ui-host: expected one WebGPU check in render.js")
+path.write_text(text.replace(anchor, """\
+  const appleEngine = typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent)
+    && !/Chrome\\/|Chromium\\/|Edg\\/|Android/.test(navigator.userAgent)
+  if (typeof navigator !== 'undefined' && navigator.gpu && !appleEngine) {
+"""))
 print(f"patched host in {out}")
