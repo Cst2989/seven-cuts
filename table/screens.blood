@@ -146,7 +146,12 @@ priv fn draw_lobby(m: Model, k: Look, mut v: ui.View<Msg>) {
     }
     let missing = if m.players.len() < 4 { 4 - m.players.len() } else { 0 }
     line(mut v, "count", "Waiting for $missing more", k.body)
-    v.button_styled("copy", T_COPY_LINK, k.button, Msg.CopyLink)
+    v.button_styled("copy", if m.copied() { T_COPIED } else { T_COPY_LINK }, k.button, Msg.CopyLink)
+    // slot 2000: the page script lays a read-only box holding the invite link over this place
+    let well = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.3)), radius: 9.0 })
+    v.col("link", ui.Box { style: well, w: .Fixed { pt: 380.0 }, h: .Fixed { pt: 38.0 } }) { mut v =>
+        v.surface("box", 2000, .Fixed { pt: 380.0 }, .Fixed { pt: 38.0 })
+    }
     notice(m, k, mut v)
 }
 
@@ -558,6 +563,29 @@ priv fn draw_game(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>
     notice(m, k, mut v)
 }
 
+/// A short word of success, floating at the foot of the screen. Clicks pass through it.
+priv fn draw_toast(mut v: ui.View<Msg>, words: str) {
+    let pass = v.style(ui.Style { overlay: true, blocks_input: false })
+    let pill = v.style(ui.Style {
+        overlay: true
+        blocks_input: false
+        bg: .Some(ui.Color.srgb(15, 23, 20, 0.92))
+        border_w: 1.5
+        border: .Some(ui.Color.srgb(244, 196, 78, 1.0))
+        radius: 22.0
+        pad: ui.Insets.xy(22.0, 11.0)
+        shadow_blur: 18.0
+        shadow_dy: 6.0
+        shadow_alpha: 0.5
+        fade_enter: true
+        enter_dy: 14.0
+    })
+    let ink = v.style(ui.Style { color: .Some(ui.Color.srgb(244, 196, 78, 1.0)), text_align: .Some(.Center), font: ui.Font { size_pt: 15.0, face: 1 } })
+    v.col("toast", ui.Box { style: pass, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 26.0 } }) { mut v =>
+        v.col("pill", ui.Box { style: pill, w: .Fixed { pt: 260.0 } }) { mut v => line(mut v, "words", words, ink) }
+    }
+}
+
 /// Draws whichever screen the model is on.
 pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let k = look(mut v)
@@ -578,7 +606,10 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
                 draw_chat(mut v, m, k, if wide { 300.0 } else { 240.0 }, if wide { 38 } else { 29 }, fit)
             }
         } else if m.screen == Screen.Lobby {
-            draw_lobby(m, k, mut v)
+            v.stack("lobby", ui.Box { h: .Fill }) { mut v =>
+                v.col("in", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center }) { mut v => draw_lobby(m, k, mut v) }
+                if m.copied() { draw_toast(mut v, T_TOAST_COPIED) }
+            }
         } else if m.screen == Screen.Help {
             draw_help(k, mut v)
         } else if m.screen == Screen.Gone {

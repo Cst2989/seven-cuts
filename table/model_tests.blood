@@ -303,3 +303,35 @@ test "enter in the chat box sends the message" {
     start.on_host("k")
     assert sent(mut start).is_empty()
 }
+
+priv fn in_lobby() -> Model {
+    let m = Model {}
+    server(mut m, .Lobby { code: "HR6224", players: [rules.Seat { name: "Ana", connected: true }] })
+    m
+}
+
+test "copying the link shows copied for two seconds once the page has done it" {
+    let m = in_lobby()
+    m.on_host("t1000")
+    m.apply(.CopyLink)
+    assert sent(mut m) == ["c"]
+    // not yet: the browser may still refuse
+    assert !m.copied()
+    m.on_host("y")
+    assert m.copied()
+    m.on_host("t2900")
+    assert m.copied()
+    let _ = m.take_dirty()
+    m.on_host("t3000")
+    assert !m.copied()
+    // the screen is drawn again so the button and the toast go back
+    assert m.take_dirty()
+    m.on_host("t3100")
+    assert !m.take_dirty()
+}
+
+test "a copy the browser refused says to use the link shown" {
+    let m = in_lobby()
+    m.on_host("f")
+    assert !m.copied() && m.notice == T_COPY_FAILED
+}

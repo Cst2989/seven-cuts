@@ -48,3 +48,7 @@ pub const T_CHAT: str = "Table chat"
 pub const T_CHAT_EMPTY: str = "Tap a face or a card, or type below."
 pub const T_CHAT_HINT: str = "Say something"
 pub const T_SEND: str = "Send"
+
+pub const T_COPIED: str = "Copied!"
+pub const T_TOAST_COPIED: str = "✓  Invite link copied"
+pub const T_COPY_FAILED: str = "Could not copy. Select the link and copy it yourself."

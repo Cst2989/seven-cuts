@@ -102,3 +102,14 @@ test "the chat panel draws its lines and flying reactions" {
     for what in 0..rules.SAY_COUNT { assert !say_label(what).is_empty() }
     assert say_label(8) == "7" && say_label(15) == "A" && say_label(99).is_empty()
 }
+
+test "the lobby shows the invite link, and a toast once it is copied" {
+    let m = Model {}
+    m.on_server(rules.encode_server(.Lobby { code: "HR6224", players: [rules.Seat { name: "Ana", connected: true }] }))
+    m.on_host("t1000")
+    let plain = drawn(m)
+    m.on_host("y")
+    assert drawn(m) > plain
+    m.on_host("t3000")
+    assert drawn(m) == plain
+}

@@ -47,6 +47,9 @@ pub struct Line {
     pub id: u64 = 0
 }
 
+/// How long the lobby says the link was copied.
+pub const COPIED_MS: u64 = 2000
+
 /// How long a reaction flies.
 pub const FLY_MS: u64 = 2600
 /// How many lines the chat remembers.
@@ -100,6 +103,8 @@ pub struct Model {
     /// What is typed in the chat box.
     pub draft: str = ""
     priv chat_seq: u64 = 0
+    /// When the page last copied the invite link. 0 means it has not.
+    pub copied_ms: u64 = 0
     /// The screen needs drawing again.
     pub dirty: bool = true
     /// Lines for the page script: `s` + JSON goes to the server, `c` copies the invite link, `n` opens a new table.
@@ -279,6 +284,11 @@ pub fn wrap(name: str, text: str, width: u64) -> Vec<str> {
     rows
 }
 
+/// True for a moment after the invite link was copied.
+pub fn Model.copied(m: Model) -> bool {
+    m.copied_ms != 0 && m.now_ms < m.copied_ms + COPIED_MS
+}
+
 priv fn Model.ready(mut m: Model) -> bool {
     if !m.online {
         m.notice = "not connected yet"
@@ -349,7 +359,8 @@ priv struct Session {
 
 /// One line from the page script. The first letter says what it is:
 /// `m` a server message, `o` socket open, `x` socket closed, `i` the saved session, `u` server unreachable,
-/// `t` the page's clock in milliseconds, `k` enter pressed in a text box.
+/// `t` the page's clock in milliseconds, `k` enter pressed in a text box,
+/// `y` the invite link was copied, `f` the browser refused to copy it.
 pub fn Model.on_host(mut m: Model, text: str) {
     if text.starts_with("t") {
         let rest: view str = text[1..]
@@ -369,6 +380,11 @@ pub fn Model.on_host(mut m: Model, text: str) {
         m.on_socket(true)
     } else if text == "x" {
         m.on_socket(false)
+    } else if text == "y" {
+        // the browser has the link on its clipboard
+        m.copied_ms = if m.now_ms == 0 { 1 } else { m.now_ms }
+    } else if text == "f" {
+        m.notice = T_COPY_FAILED
     } else if text == "k" {
         if m.screen == Screen.Game { m.apply(.SendChat) }
     } else if text == "u" {

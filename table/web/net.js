@@ -1,10 +1,12 @@
 // Owns the connection to the server. The Blood screen owns everything the player sees.
 // Lines to the screen start with a letter: m = server message, o = socket open, x = socket closed,
 // i = saved session, u = server unreachable, t = the time in milliseconds. Lines from the screen: s = send to server,
-// c = copy the invite link, n = open a new table.
+// c = copy the invite link, n = open a new table. Back to the screen: y = the link was copied, f = it was not,
+// k = enter pressed in a text box.
 const link = location.pathname.match(/^\/t\/([A-Za-z0-9]{4,8})\/?$/)
 let code = link ? link[1].toUpperCase() : ''
 const slot = c => 'septica:' + c
+const inviteLink = () => `${location.origin}/t/${code}`
 // The seat token lives in two places. This tab's own copy (sessionStorage) survives a refresh and is
 // never shared, so four tabs on one computer are four players. A copy filed under the player's name
 // (localStorage) survives closing the browser: joining again with the same name takes the seat back.
@@ -44,7 +46,10 @@ function drain() {
       } catch {}
       if (ws?.readyState === WebSocket.OPEN) ws.send(text)
     } else if (line === 'c') {
-      navigator.clipboard?.writeText(`${location.origin}/t/${code}`).catch(() => {})
+      // the screen says "copied" only once the browser has really done it
+      const done = navigator.clipboard?.writeText(inviteLink())
+      if (done) done.then(() => push('y'), () => push('f'))
+      else push('f')
     } else if (line === 'n') {
       location.href = '/play'
     }
@@ -87,6 +92,7 @@ function connect() {
 // The Blood screen cannot draw pictures in the browser, so it reserves rectangles and this
 // script lays the logo over each one. One <img> per reserved place, reused between frames.
 const art = new Map()
+const LINK_SLOT = 2000
 function placeArt(frame) {
   const host = document.getElementById('surface')
   const seen = new Set()
@@ -94,7 +100,16 @@ function placeArt(frame) {
     if (!s.visible) continue
     seen.add(s.slotId)
     let img = art.get(s.slotId)
-    if (!img) {
+    if (!img && s.slotId === LINK_SLOT) {
+      // the invite link, in a real text box so it can be selected and copied by hand
+      img = document.createElement('input')
+      img.readOnly = true
+      img.className = 'link'
+      img.setAttribute('aria-label', 'Invite link')
+      img.onfocus = img.onclick = () => img.select()
+      host.appendChild(img)
+      art.set(s.slotId, img)
+    } else if (!img) {
       img = document.createElement('img')
       img.src = 'logo-mark.svg'
       img.alt = ''
@@ -102,6 +117,7 @@ function placeArt(frame) {
       host.appendChild(img)
       art.set(s.slotId, img)
     }
+    if (s.slotId === LINK_SLOT && img.value !== inviteLink()) img.value = inviteLink()
     const [x, y, w, h] = s.rect
     img.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;display:block`
   }
