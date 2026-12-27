@@ -70,3 +70,11 @@ test "a view round trips through json" {
     let back: PlayerView = std.json.decode(encode_view(v))?
     assert back == v
 }
+
+test "reactions round trip both ways" {
+    let msg = ClientMsg.Say(9)
+    assert decode_client(std.json.encode(msg))? == msg
+    let back = ServerMsg.Said { seat: 2, what: 15 }
+    assert decode_server(encode_server(back))? == back
+    assert SAY_COUNT == 16
+}

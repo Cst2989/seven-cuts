@@ -37,3 +37,9 @@ pub const T_HELP_2: str = "Only tens and aces are worth anything.\nOne point eac
 pub const T_HELP_3: str = "The leader plays any card, the others follow with any card.\nA card of the same rank as the first one cuts. So does any 7.\nThe last cut takes the trick: here, the 7."
 pub const T_HELP_4: str = "After four cards the leader may play another cut.\nThen everyone plays one more card.\nOr the leader ends the trick."
 pub const T_HELP_5: str = "The winning team keeps the cards and their points.\nEveryone draws back up to four, and the winner leads.\nFirst team to 100 points wins."
+
+/// What a reaction looks like: a face for 0 to 7, a card rank for 8 to 15. Empty for anything else.
+pub fn say_label(what: u8) -> str {
+    let all: Vec<str> = ["😂", "😭", "😡", "👍", "🔥", "💀", "🙏", "🔪", "7", "8", "9", "10", "J", "Q", "K", "A"]
+    all.get_cloned(what.to_u64()) ?? ""
+}

@@ -216,6 +216,51 @@ priv fn takes(m: Model, seat: u8) -> bool {
     if m.sweep is .Some(w) { w == seat } else { false }
 }
 
+/// One reaction: a face as it is, a card rank as a tiny card.
+priv fn draw_chip(mut v: ui.View<Msg>, ix: u64, what: u8, big: bool) {
+    let rank = what >= 8
+    let w: f32 = if big { 40.0 } else { 26.0 }
+    let h: f32 = if big { 32.0 } else { 30.0 }
+    let dark = ui.Color.srgb(15, 23, 20, 1.0)
+    let cream = ui.Color.srgb(242, 237, 225, 1.0)
+    let chip = v.style(ui.Style {
+        bg: if rank { .Some(cream) } else if big { .Some(ui.Color.srgb(0, 0, 0, 0.28)) } else { .None }
+        hover_bg: if !big { .None } else if rank { .Some(ui.Color.srgb(255, 255, 255, 1.0)) } else { .Some(ui.Color.srgb(0, 0, 0, 0.5)) }
+        hover_border: if big { .Some(ui.Color.srgb(244, 196, 78, 1.0)) } else { .None }
+        border_w: if big { 1.0 } else { 0.0 }
+        border: if big { .Some(ui.Color.srgb(236, 226, 196, 0.4)) } else { .None }
+        radius: if rank && !big { 4.0 } else { 8.0 }
+    })
+    let words = v.style(ui.Style {
+        color: .Some(if rank { dark } else { cream })
+        text_align: .Some(.Center)
+        font: ui.Font { size_pt: if rank { 14.0 } else if big { 17.0 } else { 19.0 }, face: if rank { 1 } else { 0 } }
+    })
+    v.col_ix(ix, ui.Box { style: chip, w: .Fixed { pt: w }, h: .Fixed { pt: h }, align: .Center, justify: .Center }) { mut v =>
+        if big { v.on_click(Msg.Say(what)) }
+        v.text_box("what", say_label(what), .Fill, .Hug, words)
+    }
+}
+
+/// What a seat has just said. The row keeps its height when empty, so nothing jumps.
+priv fn draw_said(mut v: ui.View<Msg>, m: Model, seat: u8) {
+    let whats = m.said_by(seat)
+    v.row("said", ui.Box { w: .Hug, gap: 4.0, min_h: 30.0, align: .Center }) { mut v =>
+        for i in 0..whats.len() { draw_chip(mut v, i, whats[i], false) }
+    }
+}
+
+/// The buttons that send a reaction: two rows of faces, two rows of card ranks.
+priv fn draw_say_bar(mut v: ui.View<Msg>) {
+    v.col("say", ui.Box { w: .Fixed { pt: 190.0 }, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+        for line in 0..4u64 {
+            v.row_ix(line, ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
+                for i in 0..4u64 { draw_chip(mut v, i, (line * 4 + i).to_u8(), true) }
+            }
+        }
+    }
+}
+
 priv fn draw_seat(mut v: ui.View<Msg>, key: str, m: Model, view: rules.PlayerView, seat: u8, k: Look) {
     let s = seat.to_u64()
     let here = if s < m.seats.len() { m.seats[s].connected } else { true }
@@ -244,6 +289,7 @@ priv fn draw_seat(mut v: ui.View<Msg>, key: str, m: Model, view: rules.PlayerVie
             }
             if takes(m, seat) { draw_taken(mut v, m) }
         }
+        draw_said(mut v, m, seat)
         // the clock's place is always kept, so the seat does not grow when its turn comes
         v.row("timer", ui.Box { w: .Hug, min_h: 18.0, align: .Center }) { mut v =>
             if turn { draw_clock(mut v, m.turn_left_ms(), 130.0, k) }
@@ -402,6 +448,7 @@ priv fn draw_game(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>
         v.col("table", ui.Box { style: k.panel, w: .Fixed { pt: 190.0 }, gap: 6.0 }) { mut v =>
             line(mut v, "code", "Table ${m.code}", k.left_body)
             line(mut v, "me", seat_name(m, m.you), k.left_dim)
+            draw_said(mut v, m, m.you)
         }
     }
     v.row("mid", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
@@ -410,15 +457,20 @@ priv fn draw_game(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>
         draw_seat(mut v, "right", m, view, seat_at(m.you, 3), k)
     }
     draw_status(mut v, m, view, k)
-    v.row("hand", ui.Box { w: .Hug, gap: 14.0, min_h: 150.0 }) { mut v =>
-        for i in 0..view.hand.len() {
-            let card = view.hand[i]
-            // cards still on their way from the deck are drawn there, not here
-            if m.stage == Stage.Deal && i >= m.dealt_to(m.you) { continue }
-            if m.stage == Stage.Draw && !m.held.contains(card) { continue }
-            let legal = mine && view.legal.contains(card)
-            draw_card(mut v, i, card, CardLook { w: 104.0, playable: legal, dim: mine && !legal })
+    v.row("bottom", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
+        // as wide as the reaction buttons, so the hand stays in the middle
+        v.rect("room", ui.Box { w: .Fixed { pt: 190.0 }, h: .Fixed { pt: 1.0 } })
+        v.row("hand", ui.Box { w: .Hug, gap: 14.0, min_h: 150.0 }) { mut v =>
+            for i in 0..view.hand.len() {
+                let card = view.hand[i]
+                // cards still on their way from the deck are drawn there, not here
+                if m.stage == Stage.Deal && i >= m.dealt_to(m.you) { continue }
+                if m.stage == Stage.Draw && !m.held.contains(card) { continue }
+                let legal = mine && view.legal.contains(card)
+                draw_card(mut v, i, card, CardLook { w: 104.0, playable: legal, dim: mine && !legal })
+            }
         }
+        draw_say_bar(mut v)
     }
     notice(m, k, mut v)
 }

@@ -1,0 +1,79 @@
+namespace server
+
+/// Four players on connections 1 to 4, in a game dealt at time 10.
+priv fn chat_room() -> Room {
+    let r = Room.new("ABC234", 0)
+    let who: Vec<str> = ["Ana", "Ion", "Mara", "Dan"]
+    for i in 0..4u64 {
+        let out = Outbox.new()
+        r.join(i + 1, who[i], "", "T${i + 1}", 8, 10, mut out)
+    }
+    r
+}
+
+priv fn said_count(out: Outbox, seat: u8, what: u8) -> u64 {
+    let n: u64 = 0
+    for o in out.msgs {
+        if o.msg is .Said { seat: s, what: w } {
+            if s == seat && w == what { n += 1 }
+        }
+    }
+    n
+}
+
+test "a reaction reaches all four players, marked with the sender's seat" {
+    let r = chat_room()
+    let .Some(seat) = r.seat_of(2) else {
+        assert false
+        return
+    }
+    let out = Outbox.new()
+    r.handle(2, .Say(3), 1, 500, mut out)
+    assert out.msgs.len() == 4
+    assert said_count(out, seat.to_u8(), 3) == 4
+}
+
+test "a reaction that does not exist is dropped" {
+    let r = chat_room()
+    let out = Outbox.new()
+    r.handle(2, .Say(rules.SAY_COUNT), 1, 500, mut out)
+    r.handle(2, .Say(255), 1, 900, mut out)
+    assert out.msgs.is_empty()
+}
+
+test "reactions can be spammed, but not faster than ten a second from one seat" {
+    let r = chat_room()
+    let out = Outbox.new()
+    r.handle(2, .Say(0), 1, 500, mut out)
+    r.handle(2, .Say(0), 1, 550, mut out)
+    assert out.msgs.len() == 4
+    // someone else is not held back by it
+    r.handle(3, .Say(9), 1, 560, mut out)
+    assert out.msgs.len() == 8
+    r.handle(2, .Say(0), 1, 600, mut out)
+    assert out.msgs.len() == 12
+}
+
+test "a reaction leaves the game and the turn clock alone" {
+    let r = chat_room()
+    let out = Outbox.new()
+    r.handle(1, .Say(1), 1, 5000, mut out)
+    let after = Outbox.new()
+    r.resend(mut after)
+    let left: u64 = 0
+    for o in after.msgs {
+        if o.msg is .Game { view, .. } { left = view.turn_left_ms }
+    }
+    // dealt at 10, shown for DEAL_SHOW_MS, then TURN_MS to play
+    assert left == 10 + DEAL_SHOW_MS + TURN_MS - 5000
+}
+
+test "a reaction in the lobby is refused" {
+    let r = Room.new("ABC234", 0)
+    let out = Outbox.new()
+    r.join(1, "Ana", "", "T1", 8, 10, mut out)
+    out = Outbox.new()
+    r.handle(1, .Say(1), 1, 20, mut out)
+    assert out.msgs.len() == 1
+    assert out.msgs[0].msg is .Refused(_)
+}

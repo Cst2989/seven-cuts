@@ -21,7 +21,22 @@ pub enum Msg {
     NewTable
     ShowHelp
     HideHelp
+    /// Send a quick reaction to the table.
+    Say { what: u8 }
 }
+
+/// A reaction on show at a seat.
+@derive(Copy)
+pub struct Shout {
+    pub seat: u8
+    pub what: u8
+    pub at_ms: u64
+}
+
+/// How long a reaction stays on screen.
+pub const SAY_SHOW_MS: u64 = 3000
+/// How many reactions fit beside one seat.
+pub const SAY_PER_SEAT: u64 = 5
 
 pub struct Model {
     pub screen: Screen = .Start
@@ -62,6 +77,8 @@ pub struct Model {
     pub turn_ends_ms: u64 = 0
     /// The server is timing the seat to move.
     pub clocked: bool = false
+    /// Reactions on show, oldest first.
+    pub said: Vec<Shout> = []
     /// The screen needs drawing again.
     pub dirty: bool = true
     /// Lines for the page script: `s` + JSON goes to the server, `c` copies the invite link, `n` opens a new table.
@@ -138,12 +155,37 @@ pub fn Model.on_server(mut m: Model, text: str) {
             }
             m.notice = reason
         }
+        .Said { seat, what } => {
+            if m.screen == Screen.Game && seat < 4 && what < rules.SAY_COUNT {
+                m.fade_said(m.now_ms)
+                m.said.push(Shout { seat, what, at_ms: m.now_ms })
+            }
+        }
         .Replaced => {
             m.screen = .Gone
             m.notice = "this table is open in another tab"
             m.still()
         }
     }
+}
+
+/// Drops the reactions that have been on show long enough. True if any went.
+pub fn Model.fade_said(mut m: Model, now_ms: u64) -> bool {
+    let had = m.said.len()
+    m.said.retain({ s => s.at_ms + SAY_SHOW_MS > now_ms })
+    m.said.len() != had
+}
+
+/// The newest reactions from one seat, oldest first.
+pub fn Model.said_by(m: Model, seat: u8) -> Vec<u8> {
+    let all: Vec<u8> = []
+    for s in m.said {
+        if s.seat == seat { all.push(s.what) }
+    }
+    let skip = std.u64.saturating_sub(all.len(), SAY_PER_SEAT)
+    let newest: Vec<u8> = []
+    for i in skip..all.len() { newest.push(all[i]) }
+    newest
 }
 
 priv fn Model.ready(mut m: Model) -> bool {
@@ -193,6 +235,7 @@ pub fn Model.apply(mut m: Model, move msg: Msg) {
         .ShowHelp => m.screen = .Help
         // only leaves the help page: a game that started meanwhile is not thrown away
         .HideHelp => if m.screen == Screen.Help { m.screen = .Start }
+        .Say(what) => if m.ready() { m.send(.Say(what)) }
     }
 }
 

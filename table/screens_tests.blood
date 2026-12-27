@@ -83,3 +83,16 @@ test "the how to play screen draws its example cards" {
     // five rules, each with cards beside it: far more on screen than the start page
     assert drawn(m) > plain + 40
 }
+
+test "reactions draw at every seat, and every one has words" {
+    let game = rules.Match.start(3, 0)?
+    let m = game_model(0, game, "Ion")
+    let plain = drawn(m)
+    for seat in 0..4u8 {
+        m.on_server(rules.encode_server(.Said { seat, what: seat }))
+        m.on_server(rules.encode_server(.Said { seat, what: 8 + seat }))
+    }
+    assert drawn(m) >= plain + 8
+    for what in 0..rules.SAY_COUNT { assert !say_label(what).is_empty() }
+    assert say_label(8) == "7" && say_label(15) == "A" && say_label(99).is_empty()
+}

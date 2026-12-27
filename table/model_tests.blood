@@ -192,3 +192,44 @@ test "how to play opens from the start screen and closes back to it" {
     m.apply(.HideHelp)
     assert m.screen == .Start && sent(mut m).is_empty()
 }
+
+test "a reaction button sends its message" {
+    let m = in_game(0)
+    m.on_socket(true)
+    m.apply(.Say(9))
+    assert sent(mut m) == ["s{\"Say\":{\"what\":9}}"]
+}
+
+test "a reaction shows at its seat for three seconds" {
+    let m = in_game(0)
+    m.on_host("t1000")
+    let _ = m.take_dirty()
+    m.on_host("m${rules.encode_server(.Said { seat: 2, what: 1 })}")
+    assert m.said_by(2) == [1] && m.said_by(0).is_empty()
+    assert m.take_dirty()
+    m.on_host("t3900")
+    assert m.said_by(2) == [1]
+    let _ = m.take_dirty()
+    m.on_host("t4000")
+    assert m.said_by(2).is_empty()
+    // the screen is drawn again so it goes away
+    assert m.take_dirty()
+}
+
+test "a seat shows its five newest reactions" {
+    let m = in_game(0)
+    m.on_host("t1000")
+    for what in 0..9u8 { server(mut m, .Said { seat: 1, what }) }
+    assert m.said_by(1) == [4, 5, 6, 7, 8]
+}
+
+test "reactions that make no sense are ignored" {
+    let m = in_game(0)
+    server(mut m, .Said { seat: 9, what: 1 })
+    server(mut m, .Said { seat: 1, what: 200 })
+    assert m.said.is_empty() && m.notice.is_empty()
+    // and none are kept outside a game
+    let fresh = Model {}
+    server(mut fresh, .Said { seat: 1, what: 1 })
+    assert fresh.said.is_empty()
+}

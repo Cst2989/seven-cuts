@@ -31,6 +31,9 @@ pub struct PlayerView {
     pub turn_left_ms: u64 = 0
 }
 
+/// How many quick reactions a player can send: 0 to 7 are faces, 8 to 15 the card ranks from 7 to ace.
+pub const SAY_COUNT: u8 = 16
+
 /// What a browser sends.
 @derive(std.Eq, std.Show, std.Json)
 pub enum ClientMsg {
@@ -43,6 +46,8 @@ pub enum ClientMsg {
     NextHand
     PlayAgain
     Release { seat: u8 }
+    /// A quick reaction for the whole table to see.
+    Say { what: u8 }
 }
 
 /// One place at the table as everyone may see it.
@@ -63,6 +68,8 @@ pub enum ServerMsg {
     Refused { reason: str }
     /// Another browser took over this seat.
     Replaced
+    /// The player at `seat` sent a quick reaction.
+    Said { seat: u8, what: u8 }
 }
 
 /// Longest server message a browser accepts, in bytes.

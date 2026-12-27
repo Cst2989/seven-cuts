@@ -299,3 +299,13 @@ replace the Blood one. **(my call)**
 File layout inside each package, the exact message field names, the
 table-code format, how the server loop is structured, colours and
 spacing, and the choice of tunnel service.
+
+## Reactions, 2026-12-27
+
+The owner asked for an emoji chat at the table, to spam emojis and card numbers.
+
+- Sixteen fixed reactions: eight faces and the eight card ranks. No free text.
+- Buttons sit right of the hand. A press goes to the server, which passes it to all four players.
+- Each seat shows its five newest reactions for three seconds.
+- The server drops unknown reactions and anything faster than one per 100 ms from one seat. Reactions never touch the game or the turn clock.
+- Only during a game, not in the lobby. Computer players do not react.
