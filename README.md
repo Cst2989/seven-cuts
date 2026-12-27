@@ -26,7 +26,7 @@ player sits down. No accounts and nothing to install.
 - **Animations that explain the game**: the shuffle and deal, each card landing, and the
   finished trick flying to whoever won it.
 - **A chat beside the table**, with emojis and card ranks that float across the felt.
-- **Works on a phone.** Narrow screens get a one-column table with the chat underneath.
+- **Works on a phone.** Narrow screens get a one-column table, without the chat, so the game has the room.
 - **Drop out, drop back in.** Refresh or reopen the link and you are back in your seat.
 
 The server and the card table are both written in [Blood](https://github.com/anomalyco/blood) 0.0.23.

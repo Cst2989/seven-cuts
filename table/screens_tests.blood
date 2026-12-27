@@ -142,16 +142,15 @@ test "every screen draws on a phone" {
     assert drawn_at(m, 390.0, 740.0) > 3
 }
 
-test "the phone table has chat and flying reactions too" {
+test "a phone shows the table only: no chat and no flying reactions" {
     let game = rules.Match.start(3, 0)?
     let m = game_model(0, game, "Ion")
     let plain = drawn_at(m, 390.0, 740.0)
     assert plain != drawn(m)
     m.on_server(rules.encode_server(.Chatted { seat: 1, text: "un mesaj destul de lung ca sa treaca pe mai multe randuri in panou" }))
-    let talked = drawn_at(m, 390.0, 740.0)
-    assert talked > plain
     m.on_server(rules.encode_server(.Said { seat: 2, what: 3 }))
-    assert drawn_at(m, 390.0, 740.0) > talked
-    for i in 0..40u64 { m.on_server(rules.encode_server(.Chatted { seat: 2, text: "linia $i" })) }
+    assert drawn_at(m, 390.0, 740.0) == plain
+    // the wide screen still shows both
+    assert drawn(m) > drawn_at(m, 390.0, 740.0)
     assert drawn_at(m, 320.0, 560.0) > 10
 }

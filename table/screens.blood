@@ -346,16 +346,6 @@ priv fn draw_chat(mut v: ui.View<Msg>, m: Model, k: Look, w: f32, per_row: u64, 
     }
 }
 
-/// The chat on a narrow screen: the last few lines, the reactions in two rows, and the box.
-priv fn draw_chat_phone(mut v: ui.View<Msg>, m: Model, k: Look) {
-    let shell = v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 0.34)), radius: 12.0, pad: ui.Insets.all(8.0) })
-    v.col("chat", ui.Box { style: shell, gap: 6.0 }) { mut v =>
-        draw_chat_log(mut v, m, k, 44, 3, false)
-        draw_say_bar(mut v, k.inner - 16.0, 8)
-        draw_chat_box(mut v, m, k)
-    }
-}
-
 priv fn draw_chat_box(mut v: ui.View<Msg>, m: Model, k: Look) {
     v.row("write", ui.Box { gap: 6.0, align: .Center }) { mut v =>
         v.field("draft", T_CHAT_HINT, m.draft, ui.FieldSpec {}, { move text => Msg.DraftChanged(text) })
@@ -663,7 +653,7 @@ priv fn draw_hand(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Look
 }
 
 /// The table on a narrow screen, top to bottom: the score, the three other seats, the trick,
-/// what to do, your hand, and the chat.
+/// what to do, and your hand. No chat and no flying reactions: a phone has room for the game only.
 priv fn draw_game_phone(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>) {
     let us = rules.team_of(m.you).to_u64()
     let them = 1 - us
@@ -681,7 +671,6 @@ priv fn draw_game_phone(m: Model, view: rules.PlayerView, k: Look, mut v: ui.Vie
     draw_status(mut v, m, view, k)
     draw_hand(mut v, m, view, k)
     notice(m, k, mut v)
-    draw_chat_phone(mut v, m, k)
 }
 
 /// A short word of success, floating at the foot of the screen. Clicks pass through it.
@@ -715,11 +704,8 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     v.col("page", ui.Box { h: .Fill, align: .Center }) { mut v =>
         v.col("felt", ui.Box { style: k.felt, h: .Fill, max_w: if k.phone { 520.0 } else { 0.0 }, gap: if k.phone { 8.0 } else { 16.0 }, align: .Center, justify: if in_game { .SpaceBetween } else { .Center } }) { mut v =>
             if in_game && k.phone {
-                v.stack("play", ui.Box { h: .Fill }) { mut v =>
-                    v.col("game", ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
-                        draw_game_phone(m, m.view[0], k, mut v)
-                    }
-                    draw_flyers(mut v, m)
+                v.col("game", ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: .SpaceBetween }) { mut v =>
+                    draw_game_phone(m, m.view[0], k, mut v)
                 }
             } else if in_game {
                 // a wide window gets a wider chat; a short one shows fewer lines
