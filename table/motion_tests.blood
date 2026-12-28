@@ -173,3 +173,86 @@ test "the table draws at every step of a deal and a trick" {
         assert dealt && swept && drew
     }
 }
+
+/// The sound cues the screen has asked the page for since the last call.
+priv fn cues(mut m: Model) -> Vec<str> {
+    let got: Vec<str> = []
+    for line in m.take_out() {
+        if line.starts_with("a") { got.push(line.clone()) }
+    }
+    got
+}
+
+priv fn count_of(v: Vec<str>, what: str) -> u64 {
+    let n: u64 = 0
+    for s in v {
+        if s == what { n += 1 }
+    }
+    n
+}
+
+test "a deal sounds one shuffle, then one card for each of the sixteen dealt" {
+    let game = rules.Match.start(5, 1)?
+    let m = Model {}
+    m.tick(1000)
+    show(mut m, game, 0)
+    let first = cues(mut m)
+    assert count_of(first, "ashuffle") == 1 && count_of(first, "adeal") == 0
+    for _ in 0..200u64 {
+        if m.idle() { break }
+        m.tick(m.now_ms + 33)
+    }
+    let all = cues(mut m)
+    assert count_of(all, "adeal") == 16 && count_of(all, "ashuffle") == 0
+}
+
+test "a card put down sounds once" {
+    let game = rules.Match.start(5, 1)?
+    let m = Model {}
+    m.tick(1000)
+    show(mut m, game, 0)
+    rest(mut m)
+    let _ = cues(mut m)
+    let _ = step(mut game)
+    show(mut m, game, 0)
+    rest(mut m)
+    let got = cues(mut m)
+    assert count_of(got, "aplay") == 1 && got.len() == 1
+}
+
+test "a seven, or the rank that was led, sounds as a cut" {
+    let lead = rules.Played { seat: 0, card: rules.Card { rank: .King, suit: .Clubs } }
+    let dull = rules.Played { seat: 1, card: rules.Card { rank: .Nine, suit: .Clubs } }
+    let seven = rules.Played { seat: 2, card: rules.Card { rank: .Seven, suit: .Hearts } }
+    let same = rules.Played { seat: 3, card: rules.Card { rank: .King, suit: .Spades } }
+    let table: Vec<rules.Played> = [lead, dull, seven, same]
+    assert card_cue(table, 0) == "aplay" && card_cue(table, 1) == "aplay"
+    assert card_cue(table, 2) == "acut" && card_cue(table, 3) == "acut"
+    // a card that is not there makes no sound and no trap
+    assert card_cue(table, 9) == ""
+}
+
+test "a trick going to its winner sounds one sweep" {
+    let game = rules.Match.start(5, 1)?
+    let m = Model {}
+    m.tick(1000)
+    show(mut m, game, 0)
+    rest(mut m)
+    let _ = cues(mut m)
+    let moves: u64 = 0
+    let put: u64 = 0
+    loop {
+        moves += 1
+        assert moves < 40
+        let before = game.hand().trick().len()
+        let ended = step(mut game)
+        if ended || game.hand().trick().len() > before { put += 1 }
+        show(mut m, game, 0)
+        if ended { break }
+        rest(mut m)
+    }
+    rest(mut m)
+    let got = cues(mut m)
+    assert count_of(got, "asweep") == 1
+    assert count_of(got, "aplay") + count_of(got, "acut") >= 4
+}

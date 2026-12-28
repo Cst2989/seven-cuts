@@ -107,7 +107,10 @@ pub struct Model {
     pub copied_ms: u64 = 0
     /// The screen needs drawing again.
     pub dirty: bool = true
-    /// Lines for the page script: `s` + JSON goes to the server, `c` copies the invite link, `n` opens a new table.
+    /// How many cards of the deal being shown have already made their sound.
+    pub rang: u64 = 0
+    /// Lines for the page script: `s` + JSON goes to the server, `c` copies the invite link, `n` opens a new table,
+    /// `a` + a name plays that sound.
     priv out: Vec<str> = []
 }
 
@@ -123,6 +126,11 @@ pub fn Model.set_session(mut m: Model, code: str, token: str, name: str) {
 
 pub fn Model.send(mut m: Model, msg: rules.ClientMsg) {
     m.out.push("s${std.json.encode(msg)}")
+}
+
+/// Asks the page to play a sound. `name` already starts with `a`.
+pub fn Model.cue(mut m: Model, name: str) {
+    if !name.is_empty() { m.out.push(name.clone()) }
 }
 
 pub fn Model.take_out(mut m: Model) -> Vec<str> { std.mem.take(mut m.out) }

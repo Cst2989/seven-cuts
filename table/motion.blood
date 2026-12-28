@@ -61,6 +61,32 @@ priv fn copy_arrived(a: Arrived) -> Arrived {
     Arrived { you: a.you, seats: a.seats.clone(), view: a.view.clone(), at_ms: a.at_ms }
 }
 
+pub const A_SHUFFLE: str = "ashuffle"
+pub const A_DEAL: str = "adeal"
+pub const A_PLAY: str = "aplay"
+pub const A_CUT: str = "acut"
+pub const A_SWEEP: str = "asweep"
+
+/// The sound for card `i` of the trick on the table: a cut for a seven or the rank that was
+/// led, otherwise a plain card. Empty when there is no such card.
+pub fn card_cue(table: Vec<rules.Played>, i: u64) -> str {
+    if i >= table.len() { return "" }
+    let c = table[i].card
+    if i > 0 && (c.rank == rules.Rank.Seven || c.rank == table[0].card.rank) { A_CUT } else { A_PLAY }
+}
+
+/// One sound for each card that has just been put on the table.
+priv fn Model.sound_fresh(mut m: Model) {
+    for i in m.fresh_at..m.table.len() { m.cue(card_cue(m.table, i)) }
+}
+
+/// The deck is shuffled before the first card goes out.
+priv fn Model.begin_deal(mut m: Model) {
+    m.rang = 0
+    m.cue(A_SHUFFLE)
+    m.begin(.Deal, 0)
+}
+
 /// Nothing is moving and nothing is waiting to be shown.
 pub fn Model.idle(m: Model) -> bool { m.stage == Stage.Idle && m.waiting.is_empty() }
 
@@ -152,7 +178,7 @@ priv fn Model.show(mut m: Model, a: Arrived) {
         m.fresh_at = m.table.len()
         let deal = fresh_deal(a.view)
         m.put(a.view.clone(), a.at_ms)
-        if deal { m.begin(.Deal, 0) }
+        if deal { m.begin_deal() }
         return
     }
     let old = m.view[0].clone()
@@ -160,7 +186,7 @@ priv fn Model.show(mut m: Model, a: Arrived) {
         m.table = []
         m.fresh_at = 0
         m.put(a.view.clone(), a.at_ms)
-        m.begin(.Deal, 0)
+        m.begin_deal()
         return
     }
     let shown = m.table.len()
@@ -183,6 +209,7 @@ priv fn Model.show(mut m: Model, a: Arrived) {
         m.clocked = false
         m.taker = a.view.last_winner
         m.after = [copy_arrived(a)]
+        m.sound_fresh()
         if m.others_fresh() > 0 { m.begin(.Land, LAND_MS) } else { m.begin(.Hold, HOLD_MS) }
         return
     }
@@ -190,6 +217,7 @@ priv fn Model.show(mut m: Model, a: Arrived) {
         m.table = copy_plays(a.view.trick)
         m.fresh_at = shown
         m.put(a.view.clone(), a.at_ms)
+        m.sound_fresh()
         if m.others_fresh() > 0 { m.begin(.Land, LAND_MS) } else { m.begin(.Settle, SETTLE_MS) }
         return
     }
@@ -239,7 +267,13 @@ pub fn Model.tick(mut m: Model, now_ms: u64) {
     if m.fade_said(now_ms) || !m.said.is_empty() { m.dirty = true }
     match m.stage {
         .Idle => {}
-        .Deal => if now_ms >= m.stage_from + SHUFFLE_MS + 16 * DEAL_STEP_MS + SETTLE_MS { m.stage = .Idle }
+        .Deal => {
+            // one sound for each card as it leaves the deck
+            let d = m.dealt()
+            for _ in m.rang..d { m.cue(A_DEAL) }
+            if d > m.rang { m.rang = d }
+            if now_ms >= m.stage_from + SHUFFLE_MS + 16 * DEAL_STEP_MS + SETTLE_MS { m.stage = .Idle }
+        }
         .Land => if now_ms >= m.stage_end {
             m.fresh_at = m.table.len()
             if m.after.is_empty() { m.begin(.Settle, SETTLE_MS) } else { m.begin(.Hold, HOLD_MS) }
@@ -247,6 +281,7 @@ pub fn Model.tick(mut m: Model, now_ms: u64) {
         .Settle => if now_ms >= m.stage_end { m.stage = .Idle }
         .Hold => if now_ms >= m.stage_end {
             m.sweep = m.taker
+            m.cue(A_SWEEP)
             m.begin(.Sweep, SWEEP_MS)
         }
         .Sweep => if now_ms >= m.stage_end { m.finish_trick() }

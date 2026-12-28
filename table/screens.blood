@@ -629,13 +629,23 @@ priv fn draw_status(mut v: ui.View<Msg>, m: Model, view: rules.PlayerView, k: Lo
     }
 }
 
+/// The page script lays its sound on/off button over this place.
+pub const SOUND_SLOT: u32 = 2001
+
+priv fn sound_switch(mut v: ui.View<Msg>) {
+    v.surface("sound", SOUND_SLOT, .Fixed { pt: 32.0 }, .Fixed { pt: 32.0 })
+}
+
 priv fn draw_game(m: Model, view: rules.PlayerView, k: Look, mut v: ui.View<Msg>) {
     v.row("top", ui.Box { justify: .SpaceBetween, align: .Start }) { mut v =>
         draw_scores(mut v, m, view, k)
         draw_seat(mut v, "partner", m, view, seat_at(m.you, 2), k)
-        v.col("table", ui.Box { style: k.panel, w: .Fixed { pt: 190.0 }, gap: 6.0 }) { mut v =>
-            line(mut v, "code", "Table ${m.code}", k.left_body)
-            line(mut v, "me", seat_name(m, m.you), k.left_dim)
+        v.row("table", ui.Box { style: k.panel, w: .Fixed { pt: 190.0 }, justify: .SpaceBetween, align: .Center }) { mut v =>
+            v.col("names", ui.Box { gap: 6.0 }) { mut v =>
+                line(mut v, "code", "Table ${m.code}", k.left_body)
+                line(mut v, "me", seat_name(m, m.you), k.left_dim)
+            }
+            sound_switch(mut v)
         }
     }
     v.row("mid", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
@@ -673,7 +683,9 @@ priv fn draw_game_phone(m: Model, view: rules.PlayerView, k: Look, mut v: ui.Vie
     v.row("top", ui.Box { style: k.panel, justify: .SpaceBetween, align: .Center }) { mut v =>
         v.text("us", "$T_US ${num(view.scores, us)}   $T_THEM ${num(view.scores, them)} ", k.left_big)
         v.text("hand", "$T_THIS_HAND ${num(view.hand_points, us)} : ${num(view.hand_points, them)} ", k.left_dim)
-        v.text("code", "${m.code} ", k.left_dim)
+        // narrow phones have no room for the table code beside the sound switch
+        if k.inner >= 400.0 { v.text("code", "${m.code} ", k.left_dim) }
+        sound_switch(mut v)
     }
     // your partner sits across from you: on top, in the middle, and bigger. The opponents sit lower, at the sides.
     v.col("seats", ui.Box { gap: 6.0, align: .Center }) { mut v =>

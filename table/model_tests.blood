@@ -16,7 +16,14 @@ priv fn in_game(you: u8) -> Model {
     m
 }
 
-priv fn sent(mut m: Model) -> Vec<str> { m.take_out() }
+/// What the screen asked the page to send or do. Sound cues are left out: they have their own tests.
+priv fn sent(mut m: Model) -> Vec<str> {
+    let lines: Vec<str> = []
+    for line in m.take_out() {
+        if !line.starts_with("a") { lines.push(line.clone()) }
+    }
+    lines
+}
 
 test "welcome then lobby moves from start to lobby" {
     let m = Model {}

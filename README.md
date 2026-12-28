@@ -26,6 +26,7 @@ player sits down. No accounts and nothing to install.
 - **Animations that explain the game**: the shuffle and deal, each card landing, and the
   finished trick flying to whoever won it.
 - **A chat beside the table**, with emojis and card ranks that float across the felt.
+- **Sound. The shuffle, each card dealt, a card laid down, a cut and a trick going to its winner all have their own sound, made in the browser with no audio files. A button on the table turns it off.
 - **Works on a phone.** Narrow screens get a one-column table, without the chat, so the game has the room.
 - **Drop out, drop back in.** Refresh or reopen the link and you are back in your seat.
 

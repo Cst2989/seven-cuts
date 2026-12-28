@@ -1,8 +1,10 @@
 // Owns the connection to the server. The Blood screen owns everything the player sees.
 // Lines to the screen start with a letter: m = server message, o = socket open, x = socket closed,
 // i = saved session, u = server unreachable, t = the time in milliseconds. Lines from the screen: s = send to server,
-// c = copy the invite link, n = open a new table. Back to the screen: y = the link was copied, f = it was not,
+// c = copy the invite link, n = open a new table, a = play a sound (see sound.js). Back to the screen: y = the link was copied, f = it was not,
 // k = enter pressed in a text box.
+import { mount as mountSound, play as playSound } from './sound.js'
+
 const link = location.pathname.match(/^\/t\/([A-Za-z0-9]{4,8})\/?$/)
 let code = link ? link[1].toUpperCase() : ''
 const slot = c => 'septica:' + c
@@ -52,6 +54,8 @@ function drain() {
       else push('f')
     } else if (line === 'n') {
       location.href = '/play'
+    } else if (line[0] === 'a') {
+      playSound(line.slice(1))
     }
   }
 }
@@ -93,6 +97,7 @@ function connect() {
 // script lays the logo over each one. One <img> per reserved place, reused between frames.
 const art = new Map()
 const LINK_SLOT = 2000
+const SOUND_SLOT = 2001
 function placeArt(frame) {
   const host = document.getElementById('surface')
   const seen = new Set()
@@ -128,6 +133,8 @@ const wait = setInterval(() => {
   if (!globalThis.bloodSurface) return
   clearInterval(wait)
   surface = globalThis.bloodSurface
+  // the screen keeps a place for the sound switch on the table; it is hidden everywhere else
+  art.set(SOUND_SLOT, mountSound(document.getElementById('surface')))
   // after every redraw, collect what the screen wants sent; not during it, so the frame is finished first
   surface.onStep = frame => { placeArt(frame); queueMicrotask(drain) }
   connect()
